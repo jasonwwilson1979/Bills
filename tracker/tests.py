@@ -860,10 +860,15 @@ class TemplateScriptTests(TestCase):
                        'id="bankLooseMatch"', 'onchange="bankUpdatePreview()"',
                        "const explicit = bills.filter(b => b.matchKey && b.matchKey === key);",
                        "const named = bills.filter(b => { const nk = bfMatchKey(b.name || ''); return nk && nk === key; });",
-                       'if (named.length > 1) return null;',
-                       'if (explicit.length > 1) return null;',
+                       'if (named.length > 1 || explicit.length > 1) {',
                        'function keyBillCount(',
                        'nk.length >= 5 && key.indexOf(nk) !== -1',
+                       'function bfRowFitsBill(', 'function bfRowOutAmount(',
+                       'function bfDaysBetween(', 'function bfClosestOccurrenceDays(',
+                       'const BF_FUZZY_DATE_TOLERANCE_DAYS = 5;',
+                       'const BF_FUZZY_NAME_MIN_CHARS = 4;',
+                       'if (key.indexOf(nk) === -1 && nk.indexOf(key) === -1) return false;',
+                       'return bfBillForRow(r, bankLooseMatchEnabled(), true);',
                        'function bfDropSupersededDebit(',
                        'function bankAutoLinkEnabled(', 'function bankRowBill(',
                        'id="bankAutoLinkBills"',
@@ -1011,6 +1016,35 @@ class TemplateScriptTests(TestCase):
                        'bfAmountTerms(b.amount)',
                        'bfAmountTerms(r.amount)',
                        'bfMatchesQuery(tagBillOptionLabel(b)'):
+            self.assertIn(needle, html)
+        # Both boxes advertise the wider search.
+        self.assertIn('Search anything', html)
+
+    def test_autolink_uses_amount_and_date_proximity(self):
+        """When auto-pay is on, a withdrawal whose bank description only *relates*
+        to a bill (not an exact key match) still links when the amount matches to
+        the cent and the row is dated within a few days of the bill's due date —
+        and an exact amount + nearby date can also break a tie between two bills
+        that share the same match key. Credits never match."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('const BF_FUZZY_DATE_TOLERANCE_DAYS = 5;',
+                       'const BF_FUZZY_NAME_MIN_CHARS = 4;',
+                       'function bfRowFitsBill(', 'function bfRowOutAmount(',
+                       'function bfDaysBetween(', 'function bfClosestOccurrenceDays(',
+                       'if (!(rowAmt > 0)) return false;',
+                       'if (Math.abs((Number(b.amount) || 0) - rowAmt) >= 0.005) return false;',
+                       'return days !== null && days <= BF_FUZZY_DATE_TOLERANCE_DAYS;',
+                       'if (key.indexOf(nk) === -1 && nk.indexOf(key) === -1) return false;',
+                       'const tie = pool.filter(b => bfRowFitsBill(row, b));',
+                       '[-1, 0, 1].forEach(off => {',
+                       'return bfBillForRow(r, bankLooseMatchEnabled(), true);'):
+            self.assertIn(needle, html)
+
+
             self.assertIn(needle, html)
         # Both boxes advertise the wider search.
         self.assertIn('Search anything', html)

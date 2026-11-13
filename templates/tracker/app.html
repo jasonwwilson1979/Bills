@@ -1141,11 +1141,11 @@
                     <div id="bankMappingFields" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;"></div>
                     <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-secondary);margin-top:14px;cursor:pointer;">
                         <input type="checkbox" id="bankAutoLinkBills" onchange="bankUpdatePreview()" style="accent-color:var(--accent-blue);width:15px;height:15px;margin-top:2px;flex-shrink:0;">
-                        <span>Auto-pay bills from matching withdrawals <b>(off by default)</b>. When on, a debit whose bank description matches a bill's <b>Name</b> (the raw bank description / identifier saved on that bill) is recorded as a payment on that bill instead of a plain bank transaction.</span>
+                        <span>Auto-pay bills from matching withdrawals <b>(off by default)</b>. A withdrawal links to a bill when its bank description relates to the bill's <b>Name</b> (the raw description / identifier saved on that bill) <b>and</b> the amount matches to the cent <b>and</b> the date is within about 5 days of the bill's due date — e.g. a bill named <b>Affirm</b> catching "AFFIRM PAYMENT" three days late for the exact amount.</span>
                     </label>
                     <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-secondary);margin-top:10px;cursor:pointer;">
                         <input type="checkbox" id="bankLooseMatch" onchange="bankUpdatePreview()" style="accent-color:var(--accent-blue);width:15px;height:15px;margin-top:2px;flex-shrink:0;">
-                        <span>…and also match when a bill's name appears <i>inside</i> the bank description (unique match, 5+ characters) — e.g. a bill named <b>Netflix</b> catching "NETFLIX.COM 866-579-7172". Only used when auto-pay above is on.</span>
+                        <span>…and also match on the <i>name alone</i> (unique match, 5+ characters) even when the amount or date does not agree — e.g. a bill named <b>Netflix</b> catching "NETFLIX.COM 866-579-7172". Riskier: only use it when the amounts vary. Only used when auto-pay above is on.</span>
                     </label>
                     <div id="bankImportSummary" style="margin:14px 0;"></div>
                     <div id="bankImportPreview"></div>
@@ -4161,6 +4161,54 @@
             return t.replace(/[^a-z0-9]/g, '');
         }
 
+        // Fuzzy auto-link tuning. A bank row links to a bill on Name + amount +
+        // date when the row's amount matches the bill's to the cent and the row
+        // is dated within this many days of the bill's due date (weekends,
+        // processing and autopay timing all shift the date a little). The bill's
+        // Name key must contribute at least this many characters to the match.
+        const BF_FUZZY_DATE_TOLERANCE_DAYS = 5;
+        const BF_FUZZY_NAME_MIN_CHARS = 4;
+
+        // The row's money-out amount. Bank rows carry debit/credit columns;
+        // activity rows carry a single amount.
+        function bfRowOutAmount(row) {
+            if (!row) return 0;
+            if (row.debit !== undefined && row.debit !== null) return Math.abs(Number(row.debit) || 0);
+            return Math.abs(Number(row.amount) || 0);
+        }
+        function bfDaysBetween(isoA, isoB) {
+            if (!isoA || !isoB) return null;
+            const a = new Date(isoA + 'T00:00:00'), b = new Date(isoB + 'T00:00:00');
+            if (isNaN(a.getTime()) || isNaN(b.getTime())) return null;
+            return Math.abs(a - b) / 864e5;
+        }
+        // How far the row sits from the bill's due day, checking the row's month
+        // and the months either side of it, so a bill paid a few days early
+        // (previous month) or late still lines up. Smallest gap in days, or null
+        // when either date is unusable.
+        function bfClosestOccurrenceDays(b, rowDate) {
+            const d = new Date(rowDate + 'T00:00:00');
+            if (isNaN(d.getTime())) return null;
+            let best = null;
+            [-1, 0, 1].forEach(off => {
+                const monthRef = new Date(d.getFullYear(), d.getMonth() + off, 1);
+                const days = bfDaysBetween(getProjectedDueDate(b, monthRef), rowDate);
+                if (days !== null && (best === null || days < best)) best = days;
+            });
+            return best;
+        }
+        // Does this bank row agree with this bill on amount and date? The row's
+        // money-out amount must equal the bill's amount to the cent, and the row
+        // must be dated within the tolerance of the bill's due day.
+        function bfRowFitsBill(row, b) {
+            const rowAmt = bfRowOutAmount(row);
+            if (!(rowAmt > 0)) return false;                       // credits never pay a bill
+            if (Math.abs((Number(b.amount) || 0) - rowAmt) >= 0.005) return false;
+            if (!row.date) return false;
+            const days = bfClosestOccurrenceDays(b, row.date);
+            return days !== null && days <= BF_FUZZY_DATE_TOLERANCE_DAYS;
+        }
+
         // Auto-link an imported bank row to a bill, using the bill's RAW bank
         // description / identifier (its Name) — never the friendly Title.
         // Precedence:
@@ -4168,30 +4216,59 @@
         //   2) a bill carrying the same explicit signature ("Tag as bill"),
         //   3) a legacy letters-only tag, but only for a bill whose Name yields
         //      no key of its own — so a precise Name always wins,
-        //   4) (opt-in) exactly one bill whose Name key (5+ chars) appears
-        //      inside the row's key.
+        //   4) (auto-pay on) exactly one bill whose Name relates to the row AND
+        //      whose amount matches to the cent AND whose due date is within a
+        //      few days of the row — e.g. a bill named "Affirm" catching
+        //      "AFFIRM PAYMENT" three days after its due date for $137.42,
+        //   5) (opt-in loose) exactly one bill whose Name key (5+ chars) appears
+        //      inside the row's key, with no amount/date requirement.
         // AMBIGUITY RULE: if any step matches MORE THAN ONE bill the row is left
         // unlinked (returns null) instead of paying whichever bill happens to be
-        // first. Descriptions that differ only by a dropped store/account number
-        // ("CAPITAL ONE 4521" / "CAPITAL ONE 8890") collapse to one key, and
-        // silently paying the wrong bill is far worse than paying none — the
-        // preview flags those keys and the row can be tagged by hand.
-        function bfBillForRow(desc, note, loose) {
-            const raw = String(desc || note || '');
+        // first — EXCEPT that an exact amount + nearby date may break the tie
+        // between two bills that share a key. Descriptions that differ only by a
+        // dropped store/account number ("CAPITAL ONE 4521" / "CAPITAL ONE 8890")
+        // collapse to one key, and silently paying the wrong bill is far worse
+        // than paying none — the preview flags those keys so the row can be
+        // tagged by hand.
+        // `row` is a bank row { date, desc, note, debit, credit }; `loose` and
+        // `fuzzy` come from the import dialog's checkboxes.
+        function bfBillForRow(row, loose, fuzzy) {
+            const raw = String(row.desc || row.note || '');
             const key = bfMatchKey(raw);
             const legacy = descMatchKey(raw);
             if (!key && !legacy) return null;
             const named = bills.filter(b => { const nk = bfMatchKey(b.name || ''); return nk && nk === key; });
             if (named.length === 1) return named[0];
-            if (named.length > 1) return null;                     // ambiguous — never guess
             const explicit = bills.filter(b => b.matchKey && b.matchKey === key);
             if (explicit.length === 1) return explicit[0];
-            if (explicit.length > 1) return null;                  // ambiguous — never guess
+            // Two or more bills claim this key: normally refuse to guess, but an
+            // exact amount + nearby date can settle that tie safely.
+            if (named.length > 1 || explicit.length > 1) {
+                const pool = named.length ? named : explicit;
+                if (fuzzy) {
+                    const tie = pool.filter(b => bfRowFitsBill(row, b));
+                    if (tie.length === 1) return tie[0];
+                }
+                return null;                                       // ambiguous — never guess
+            }
             const legacyTag = bills.filter(b => b.matchKey && b.matchKey === legacy && !bfMatchKey(b.name || ''));
             if (legacyTag.length === 1) return legacyTag[0];
-            if (!loose || !key) return null;
-            const cands = bills.filter(b => { const nk = bfMatchKey(b.name || ''); return nk.length >= 5 && key.indexOf(nk) !== -1; });
-            return cands.length === 1 ? cands[0] : null;
+            // 4) Name relates + exact amount + date within a few days.
+            if (fuzzy && key) {
+                const cands = bills.filter(b => {
+                    const nk = bfMatchKey(b.name || '');
+                    if (!nk || nk.length < BF_FUZZY_NAME_MIN_CHARS) return false;
+                    if (key.indexOf(nk) === -1 && nk.indexOf(key) === -1) return false;
+                    return bfRowFitsBill(row, b);
+                });
+                if (cands.length === 1) return cands[0];
+            }
+            // 5) (opt-in loose) bare substring, no amount/date required.
+            if (loose && key) {
+                const cands = bills.filter(b => { const nk = bfMatchKey(b.name || ''); return nk.length >= 5 && key.indexOf(nk) !== -1; });
+                return cands.length === 1 ? cands[0] : null;
+            }
+            return null;
         }
         // How many bills would claim a match key. >1 means the key is ambiguous,
         // so auto-linking skips it (see bfBillForRow). Used to flag the keys in
@@ -4219,8 +4296,10 @@
         // annotation and the key summary, so the preview can never disagree with
         // what the import does. Returns null while auto-pay is off.
         function bankRowBill(r) {
-            if (!bankAutoLinkEnabled()) return null;
-            return bfBillForRow(r.desc, r.note, bankLooseMatchEnabled());
+            if (!bankAutoLinkEnabled()) return null;   // auto-pay is the master opt-in
+            // loose = the extra substring-only fallback; the amount + date rule
+            // is available whenever auto-pay itself is on.
+            return bfBillForRow(r, bankLooseMatchEnabled(), true);
         }
         // Live feedback in the bill form: the key bank imports will match on,
         // so a bill can be set up (or fixed) without any guesswork.
