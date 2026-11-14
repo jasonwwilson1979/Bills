@@ -1020,6 +1020,34 @@ class TemplateScriptTests(TestCase):
         # Both boxes advertise the wider search.
         self.assertIn('Search anything', html)
 
+    def test_theme_is_applied_before_first_paint(self):
+        """The theme engine lives in <head> and applies the saved theme there,
+        so the page is never drawn in the default colours and then flipped to
+        the user's theme. There must be exactly ONE copy of the engine, and
+        storage failures must not break the page."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        head = html.split('</head>')[0]
+        body = html.split('</head>', 1)[1]
+        for needle in ('function getTheme(', 'function saveTheme(',
+                       'function updateThemeCSS(', 'function updateThemeUI(',
+                       'function resetTheme(', 'const themePresets = {',
+                       'updateThemeCSS(getTheme());',
+                       "localStorage.getItem('billflow_theme')",
+                       'Blocked storage (private browsing) or corrupt data'):
+            self.assertIn(needle, head)
+        # Exactly one copy of the engine — a second one in <body> means the
+        # theme would drift out of sync and the flash would come back.
+        self.assertEqual(html.count('function updateThemeCSS('), 1)
+        self.assertEqual(html.count('const themePresets = {'), 1)
+        self.assertNotIn('function updateThemeCSS(', body)
+        # The settings inputs are filled later, once the page exists.
+        self.assertIn('updateThemeUI(savedTheme);', body)
+
+
     def test_autolink_uses_amount_and_date_proximity(self):
         """When auto-pay is on, a withdrawal whose bank description only *relates*
         to a bill (not an exact key match) still links when the amount matches to

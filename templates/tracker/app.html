@@ -533,6 +533,223 @@
             .toast { min-width: 0; max-width: calc(100vw - 24px); }
         }
     </style>
+    <script>
+        // THEME MANAGEMENT — this engine lives in <head> and runs BEFORE the
+        // page is painted, so the saved theme is already in effect on the very
+        // first frame. Applying it from the script at the end of <body> meant
+        // the browser had already painted the default colours, and the page
+        // visibly flashed from the default theme to the user's own.
+        const themePresets = {
+            default: { primary: '#3b82f6', secondary: '#8b5cf6', darkness: 0 },
+            nature: { primary: '#10b981', secondary: '#059669', darkness: 0 },
+            warm: { primary: '#f59e0b', secondary: '#dc2626', darkness: 0 },
+            violet: { primary: '#8b5cf6', secondary: '#ec4899', darkness: 0 },
+            ocean: { primary: '#06b6d4', secondary: '#3b82f6', darkness: 0 },
+            monochrome: { primary: '#64748b', secondary: '#0f172a', darkness: 20 },
+            sunset: { primary: '#ff7e5f', secondary: '#feb47b', darkness: 0 },
+            sky: { primary: '#4facfe', secondary: '#00f2fe', darkness: 0 },
+            forest: { primary: '#a8e063', secondary: '#56ab2f', darkness: 0 },
+            fire: { primary: '#ee0979', secondary: '#ff6a00', darkness: 0 },
+            lite: { primary: '#2563eb', secondary: '#7c3aed', darkness: 0, isLite: true, background: '#f8fafc' }
+        };
+
+        function getTheme() {
+            try {
+                const stored = localStorage.getItem('billflow_theme');
+                if (stored) {
+                    const parsed = JSON.parse(stored);
+                    return {
+                        primary: parsed.primary || '#3b82f6',
+                        secondary: parsed.secondary || '#8b5cf6',
+                        darkness: parsed.darkness || 0,
+                        background: parsed.background || '#0a0e1a',
+                        backgroundCustomized: parsed.backgroundCustomized || false,
+                        isLite: parsed.isLite || false
+                    };
+                }
+            } catch (e) {
+                // Blocked storage (private browsing) or corrupt data: defaults.
+            }
+            return { primary: '#3b82f6', secondary: '#8b5cf6', darkness: 0, background: '#0a0e1a', isLite: false };
+        }
+
+        function saveTheme(theme) {
+            try {
+                localStorage.setItem('billflow_theme', JSON.stringify(theme));
+            } catch (e) { /* storage unavailable — the theme just won't persist */ }
+        }
+
+        function applyTheme(preset) {
+            const theme = { ...themePresets[preset] };
+            saveTheme(theme);
+            updateThemeCSS(theme);
+            updateThemeUI(theme);
+            showToast(`Theme "${preset}" applied!`, 'success');
+        }
+
+        function updateCustomColor(type, value) {
+            if (!/^#[0-9A-Fa-f]{6}$/.test(value)) {
+                showToast('Please enter a valid hex color (e.g., #3b82f6)', 'error');
+                return;
+            }
+            const theme = getTheme();
+            theme[type] = value;
+            // Mark background as customized when user changes it
+            if (type === 'background') {
+                theme.backgroundCustomized = true;
+            }
+            saveTheme(theme);
+            updateThemeCSS(theme);
+            updateThemeUI(theme);
+        }
+
+        function updateDarkness(value) {
+            const theme = getTheme();
+            theme.darkness = parseInt(value);
+            saveTheme(theme);
+            updateThemeCSS(theme);
+        }
+
+        function updateThemeCSS(theme) {
+            const primary = theme.primary;
+            const secondary = theme.secondary;
+            const darkness = theme.darkness || 0;
+            const customBackground = theme.background;
+            const backgroundCustomized = theme.backgroundCustomized || false;
+
+            // Calculate darker backgrounds
+            const darken = (hex, amount) => {
+                let r = parseInt(hex.slice(1, 3), 16);
+                let g = parseInt(hex.slice(3, 5), 16);
+                let b = parseInt(hex.slice(5, 7), 16);
+                r = Math.max(0, r - amount);
+                g = Math.max(0, g - amount);
+                b = Math.max(0, b - amount);
+                return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+            };
+
+            // Lighten a color by a percentage
+            const lighten = (hex, amount) => {
+                let r = parseInt(hex.slice(1, 3), 16);
+                let g = parseInt(hex.slice(3, 5), 16);
+                let b = parseInt(hex.slice(5, 7), 16);
+                r = Math.min(255, r + amount);
+                g = Math.min(255, g + amount);
+                b = Math.min(255, b + amount);
+                return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+            };
+
+            const primaryDark = darken(primary, 30);
+            const secondaryDark = darken(secondary, 30);
+
+            // Use custom background if explicitly set by user, otherwise calculate from darkness
+            let bgPrimary, bgSecondary, bgCard, bgCardHover;
+            if (backgroundCustomized && customBackground) {
+                // Use custom background and derive other backgrounds from it
+                bgPrimary = customBackground;
+                bgSecondary = lighten(customBackground, 7);
+                bgCard = lighten(customBackground, 16);
+                bgCardHover = lighten(customBackground, 22);
+            } else {
+                // Adjust backgrounds based on darkness
+                const basePrimary = 10, baseSecondary = 17, baseCard = 26;
+                const adjPrimary = Math.min(basePrimary + darkness, 30);
+                const adjSecondary = Math.min(baseSecondary + darkness, 40);
+                const adjCard = Math.min(baseCard + darkness, 50);
+                bgPrimary = `#${adjPrimary.toString(16).padStart(2, '0')}${(adjPrimary + 4).toString(16).padStart(2, '0')}${(adjPrimary + 16).toString(16).padStart(2, '0')}`;
+                bgSecondary = `#${adjSecondary.toString(16).padStart(2, '0')}${(adjSecondary + 7).toString(16).padStart(2, '0')}${(adjSecondary + 15).toString(16).padStart(2, '0')}`;
+                bgCard = `#${adjCard.toString(16).padStart(2, '0')}${(adjCard + 8).toString(16).padStart(2, '0')}${(adjCard + 22).toString(16).padStart(2, '0')}`;
+                bgCardHover = `#${Math.min(adjCard + 5, 60).toString(16).padStart(2, '0')}${Math.min(adjCard + 12, 66).toString(16).padStart(2, '0')}${Math.min(adjCard + 34, 88).toString(16).padStart(2, '0')}`;
+            }
+
+            // Update CSS custom properties
+            const style = document.documentElement.style;
+            style.setProperty('--accent-blue', primary);
+            style.setProperty('--accent-blue-glow', primary + '4D');
+            style.setProperty('--accent-purple', secondary);
+            style.setProperty('--accent-purple-glow', secondary + '4D');
+            style.setProperty('--gradient-blue', `linear-gradient(135deg,${primary},${primaryDark})`);
+            style.setProperty('--gradient-purple', `linear-gradient(135deg,${secondary},${secondaryDark})`);
+            style.setProperty('--gradient-hero', `linear-gradient(135deg,${primary} 0%,${secondary} 50%,${secondary})`);
+            style.setProperty('--bg-primary', bgPrimary);
+            style.setProperty('--bg-secondary', bgSecondary);
+            style.setProperty('--bg-card', bgCard);
+            style.setProperty('--bg-card-hover', bgCardHover);
+
+            // Apply lite (light) mode overrides
+            const activeNavBg = primary + '1F';
+            const styleEl = document.getElementById('dynamicThemeStyles') || document.createElement('style');
+            styleEl.id = 'dynamicThemeStyles';
+
+            if (theme.isLite) {
+                style.setProperty('--bg-primary', '#f8fafc');
+                style.setProperty('--bg-secondary', '#f1f5f9');
+                style.setProperty('--bg-card', '#ffffff');
+                style.setProperty('--bg-card-hover', '#f8fafc');
+                style.setProperty('--bg-input', '#f1f5f9');
+                style.setProperty('--border-color', '#e2e8f0');
+                style.setProperty('--border-light', '#cbd5e1');
+                style.setProperty('--text-primary', '#0f172a');
+                style.setProperty('--text-secondary', '#334155');
+                style.setProperty('--text-muted', '#64748b');
+                style.setProperty('--shadow-sm', '0 2px 8px rgba(0,0,0,0.08)');
+                style.setProperty('--shadow-md', '0 4px 20px rgba(0,0,0,0.1)');
+                style.setProperty('--shadow-lg', '0 8px 40px rgba(0,0,0,0.12)');
+                styleEl.textContent = `
+                    .nav-item.active { background: ${activeNavBg}; color: ${primary}; }
+                    .nav-item.active::before { background: ${primary}; }
+                    ::-webkit-scrollbar-track { background: #f1f5f9; }
+                    ::-webkit-scrollbar-thumb { background: #cbd5e1; }
+                    .form-select option { background: #f1f5f9; color: #0f172a; }
+                    .month-nav-select option { background: #f1f5f9; color: #0f172a; }
+                    .modal { background: #f1f5f9; }
+                    .toast { background: #ffffff; border-color: #e2e8f0; }
+                    .bulk-pay-bar { background: #ffffff; }
+                    .progress-bar { background: #e2e8f0; }
+                    .calendar-cell { background: #f8fafc; border-color: #e2e8f0; }
+                    .filter-tab.active { background: #ffffff; }
+                    .filter-tabs { background: #e2e8f0; }
+                `;
+            } else {
+                // Reset to dark mode text/border values
+                style.setProperty('--bg-input', '#0f1629');
+                style.setProperty('--border-color', '#2a3550');
+                style.setProperty('--border-light', '#1e2d4a');
+                style.setProperty('--text-primary', '#f1f5f9');
+                style.setProperty('--text-secondary', '#94a3b8');
+                style.setProperty('--text-muted', '#64748b');
+                style.setProperty('--shadow-sm', '0 2px 8px rgba(0,0,0,0.3)');
+                style.setProperty('--shadow-md', '0 4px 20px rgba(0,0,0,0.4)');
+                style.setProperty('--shadow-lg', '0 8px 40px rgba(0,0,0,0.5)');
+                styleEl.textContent = `.nav-item.active { background: ${activeNavBg}; color: ${primary}; } .nav-item.active::before { background: ${primary}; }`;
+            }
+            document.head.appendChild(styleEl);
+        }
+
+        function updateThemeUI(theme) {
+            const set = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+            set('primaryColorPicker', theme.primary);
+            set('primaryColorInput', theme.primary);
+            set('secondaryColorPicker', theme.secondary);
+            set('secondaryColorInput', theme.secondary);
+            set('darknessSlider', theme.darkness || 0);
+        }
+
+        function resetTheme() {
+            const defaultTheme = { ...themePresets.default, background: '#0a0e1a' };
+            saveTheme(defaultTheme);
+            updateThemeCSS(defaultTheme);
+            updateThemeUI(defaultTheme);
+            showToast('Theme reset to default!', 'success');
+        }
+
+        // Apply the saved theme RIGHT NOW. This is the whole point of the engine
+        // living in <head>: it runs before the first paint, so the page never
+        // appears in the default colours. updateThemeUI is deliberately skipped
+        // here because the settings inputs it fills do not exist yet — the main
+        // script calls it once the page has been built.
+        updateThemeCSS(getTheme());
+    </script>
 </head>
 <body>
     <div class="app-container">
@@ -4708,203 +4925,6 @@
             const icons={success:'fa-check',error:'fa-times',info:'fa-info',warning:'fa-exclamation-triangle'};
             t.innerHTML=`<div class="toast-icon"><i class="fas ${icons[type]}"></i></div><div class="toast-message">${msg}</div>`;
             c.appendChild(t);setTimeout(()=>{t.classList.add('removing');setTimeout(()=>t.remove(),300);},3000);
-        }
-        // THEME MANAGEMENT
-        const themePresets = {
-            default: { primary: '#3b82f6', secondary: '#8b5cf6', darkness: 0 },
-            nature: { primary: '#10b981', secondary: '#059669', darkness: 0 },
-            warm: { primary: '#f59e0b', secondary: '#dc2626', darkness: 0 },
-            violet: { primary: '#8b5cf6', secondary: '#ec4899', darkness: 0 },
-            ocean: { primary: '#06b6d4', secondary: '#3b82f6', darkness: 0 },
-            monochrome: { primary: '#64748b', secondary: '#0f172a', darkness: 20 },
-            sunset: { primary: '#ff7e5f', secondary: '#feb47b', darkness: 0 },
-            sky: { primary: '#4facfe', secondary: '#00f2fe', darkness: 0 },
-            forest: { primary: '#a8e063', secondary: '#56ab2f', darkness: 0 },
-            fire: { primary: '#ee0979', secondary: '#ff6a00', darkness: 0 },
-            lite: { primary: '#2563eb', secondary: '#7c3aed', darkness: 0, isLite: true, background: '#f8fafc' }
-        };
-
-        function getTheme() {
-            const stored = localStorage.getItem('billflow_theme');
-            if (stored) {
-                const parsed = JSON.parse(stored);
-                return {
-                    primary: parsed.primary || '#3b82f6',
-                    secondary: parsed.secondary || '#8b5cf6',
-                    darkness: parsed.darkness || 0,
-                    background: parsed.background || '#0a0e1a',
-                    backgroundCustomized: parsed.backgroundCustomized || false,
-                    isLite: parsed.isLite || false
-                };
-            }
-            return { primary: '#3b82f6', secondary: '#8b5cf6', darkness: 0, background: '#0a0e1a', isLite: false };
-        }
-
-        function saveTheme(theme) {
-            localStorage.setItem('billflow_theme', JSON.stringify(theme));
-        }
-
-        function applyTheme(preset) {
-            const theme = { ...themePresets[preset] };
-            saveTheme(theme);
-            updateThemeCSS(theme);
-            updateThemeUI(theme);
-            showToast(`Theme "${preset}" applied!`, 'success');
-        }
-
-        function updateCustomColor(type, value) {
-            if (!/^#[0-9A-Fa-f]{6}$/.test(value)) {
-                showToast('Please enter a valid hex color (e.g., #3b82f6)', 'error');
-                return;
-            }
-            const theme = getTheme();
-            theme[type] = value;
-            // Mark background as customized when user changes it
-            if (type === 'background') {
-                theme.backgroundCustomized = true;
-            }
-            saveTheme(theme);
-            updateThemeCSS(theme);
-            updateThemeUI(theme);
-        }
-
-        function updateDarkness(value) {
-            const theme = getTheme();
-            theme.darkness = parseInt(value);
-            saveTheme(theme);
-            updateThemeCSS(theme);
-        }
-
-        function updateThemeCSS(theme) {
-            const primary = theme.primary;
-            const secondary = theme.secondary;
-            const darkness = theme.darkness || 0;
-            const customBackground = theme.background;
-            const backgroundCustomized = theme.backgroundCustomized || false;
-
-            // Calculate darker backgrounds
-            const darken = (hex, amount) => {
-                let r = parseInt(hex.slice(1, 3), 16);
-                let g = parseInt(hex.slice(3, 5), 16);
-                let b = parseInt(hex.slice(5, 7), 16);
-                r = Math.max(0, r - amount);
-                g = Math.max(0, g - amount);
-                b = Math.max(0, b - amount);
-                return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-            };
-
-            // Lighten a color by a percentage
-            const lighten = (hex, amount) => {
-                let r = parseInt(hex.slice(1, 3), 16);
-                let g = parseInt(hex.slice(3, 5), 16);
-                let b = parseInt(hex.slice(5, 7), 16);
-                r = Math.min(255, r + amount);
-                g = Math.min(255, g + amount);
-                b = Math.min(255, b + amount);
-                return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
-            };
-
-            const primaryDark = darken(primary, 30);
-            const secondaryDark = darken(secondary, 30);
-
-            // Use custom background if explicitly set by user, otherwise calculate from darkness
-            let bgPrimary, bgSecondary, bgCard, bgCardHover;
-            if (backgroundCustomized && customBackground) {
-                // Use custom background and derive other backgrounds from it
-                bgPrimary = customBackground;
-                bgSecondary = lighten(customBackground, 7);
-                bgCard = lighten(customBackground, 16);
-                bgCardHover = lighten(customBackground, 22);
-            } else {
-                // Adjust backgrounds based on darkness
-                const basePrimary = 10, baseSecondary = 17, baseCard = 26;
-                const adjPrimary = Math.min(basePrimary + darkness, 30);
-                const adjSecondary = Math.min(baseSecondary + darkness, 40);
-                const adjCard = Math.min(baseCard + darkness, 50);
-                bgPrimary = `#${adjPrimary.toString(16).padStart(2, '0')}${(adjPrimary + 4).toString(16).padStart(2, '0')}${(adjPrimary + 16).toString(16).padStart(2, '0')}`;
-                bgSecondary = `#${adjSecondary.toString(16).padStart(2, '0')}${(adjSecondary + 7).toString(16).padStart(2, '0')}${(adjSecondary + 15).toString(16).padStart(2, '0')}`;
-                bgCard = `#${adjCard.toString(16).padStart(2, '0')}${(adjCard + 8).toString(16).padStart(2, '0')}${(adjCard + 22).toString(16).padStart(2, '0')}`;
-                bgCardHover = `#${Math.min(adjCard + 5, 60).toString(16).padStart(2, '0')}${Math.min(adjCard + 12, 66).toString(16).padStart(2, '0')}${Math.min(adjCard + 34, 88).toString(16).padStart(2, '0')}`;
-            }
-
-            // Update CSS custom properties
-            const style = document.documentElement.style;
-            style.setProperty('--accent-blue', primary);
-            style.setProperty('--accent-blue-glow', primary + '4D');
-            style.setProperty('--accent-purple', secondary);
-            style.setProperty('--accent-purple-glow', secondary + '4D');
-            style.setProperty('--gradient-blue', `linear-gradient(135deg,${primary},${primaryDark})`);
-            style.setProperty('--gradient-purple', `linear-gradient(135deg,${secondary},${secondaryDark})`);
-            style.setProperty('--gradient-hero', `linear-gradient(135deg,${primary} 0%,${secondary} 50%,${secondary})`);
-            style.setProperty('--bg-primary', bgPrimary);
-            style.setProperty('--bg-secondary', bgSecondary);
-            style.setProperty('--bg-card', bgCard);
-            style.setProperty('--bg-card-hover', bgCardHover);
-
-            // Apply lite (light) mode overrides
-            const activeNavBg = primary + '1F';
-            const styleEl = document.getElementById('dynamicThemeStyles') || document.createElement('style');
-            styleEl.id = 'dynamicThemeStyles';
-
-            if (theme.isLite) {
-                style.setProperty('--bg-primary', '#f8fafc');
-                style.setProperty('--bg-secondary', '#f1f5f9');
-                style.setProperty('--bg-card', '#ffffff');
-                style.setProperty('--bg-card-hover', '#f8fafc');
-                style.setProperty('--bg-input', '#f1f5f9');
-                style.setProperty('--border-color', '#e2e8f0');
-                style.setProperty('--border-light', '#cbd5e1');
-                style.setProperty('--text-primary', '#0f172a');
-                style.setProperty('--text-secondary', '#334155');
-                style.setProperty('--text-muted', '#64748b');
-                style.setProperty('--shadow-sm', '0 2px 8px rgba(0,0,0,0.08)');
-                style.setProperty('--shadow-md', '0 4px 20px rgba(0,0,0,0.1)');
-                style.setProperty('--shadow-lg', '0 8px 40px rgba(0,0,0,0.12)');
-                styleEl.textContent = `
-                    .nav-item.active { background: ${activeNavBg}; color: ${primary}; }
-                    .nav-item.active::before { background: ${primary}; }
-                    ::-webkit-scrollbar-track { background: #f1f5f9; }
-                    ::-webkit-scrollbar-thumb { background: #cbd5e1; }
-                    .form-select option { background: #f1f5f9; color: #0f172a; }
-                    .month-nav-select option { background: #f1f5f9; color: #0f172a; }
-                    .modal { background: #f1f5f9; }
-                    .toast { background: #ffffff; border-color: #e2e8f0; }
-                    .bulk-pay-bar { background: #ffffff; }
-                    .progress-bar { background: #e2e8f0; }
-                    .calendar-cell { background: #f8fafc; border-color: #e2e8f0; }
-                    .filter-tab.active { background: #ffffff; }
-                    .filter-tabs { background: #e2e8f0; }
-                `;
-            } else {
-                // Reset to dark mode text/border values
-                style.setProperty('--bg-input', '#0f1629');
-                style.setProperty('--border-color', '#2a3550');
-                style.setProperty('--border-light', '#1e2d4a');
-                style.setProperty('--text-primary', '#f1f5f9');
-                style.setProperty('--text-secondary', '#94a3b8');
-                style.setProperty('--text-muted', '#64748b');
-                style.setProperty('--shadow-sm', '0 2px 8px rgba(0,0,0,0.3)');
-                style.setProperty('--shadow-md', '0 4px 20px rgba(0,0,0,0.4)');
-                style.setProperty('--shadow-lg', '0 8px 40px rgba(0,0,0,0.5)');
-                styleEl.textContent = `.nav-item.active { background: ${activeNavBg}; color: ${primary}; } .nav-item.active::before { background: ${primary}; }`;
-            }
-            document.head.appendChild(styleEl);
-        }
-
-        function updateThemeUI(theme) {
-            document.getElementById('primaryColorPicker').value = theme.primary;
-            document.getElementById('primaryColorInput').value = theme.primary;
-            document.getElementById('secondaryColorPicker').value = theme.secondary;
-            document.getElementById('secondaryColorInput').value = theme.secondary;
-            document.getElementById('darknessSlider').value = theme.darkness || 0;
-        }
-
-        function resetTheme() {
-            const defaultTheme = { ...themePresets.default, background: '#0a0e1a' };
-            saveTheme(defaultTheme);
-            updateThemeCSS(defaultTheme);
-            updateThemeUI(defaultTheme);
-            showToast('Theme reset to default!', 'success');
         }
 
         // INTEREST RATE TYPE TOGGLE
