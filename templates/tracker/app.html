@@ -1352,13 +1352,13 @@
                     <label class="form-label">Bank statement (CSV)</label>
                     <input type="file" class="form-input" id="bankImportFile" accept=".csv,text/csv" onchange="handleBankFileSelect(this)">
                 </div>
-                <p style="font-size:12px;color:var(--text-muted);margin:-4px 0 14px;">Re-importing is safe — rows already in this account are <b>updated in place</b> (posted amounts/descriptions win) and only new rows are added. Withdrawals (debits) import as plain bank transactions — they are <b>not</b> linked to a bill automatically. To turn a withdrawal into a bill payment, use <b>Tag as bill</b> in the account's activity view. To start the account over, use <b>Clear transactions</b> there too.</p>
+                <p style="font-size:12px;color:var(--text-muted);margin:-4px 0 14px;">Re-importing is safe — rows already in this account are <b>updated in place</b> (posted amounts/descriptions win) and only new rows are added. Withdrawals (debits) import as plain bank transactions — they are <b>not</b> linked to a bill automatically until you enable <b>Auto-pay</b> below (your choice is remembered). To turn a single withdrawal into a bill payment, use <b>Tag as bill</b> in the account's activity view. To start the account over, use <b>Clear transactions</b> there too.</p>
                 <div id="bankImportSetup" style="display:none;">
                     <h3 class="settings-section-title">Column mapping</h3>
                     <div id="bankMappingFields" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;"></div>
                     <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-secondary);margin-top:14px;cursor:pointer;">
                         <input type="checkbox" id="bankAutoLinkBills" onchange="bankUpdatePreview()" style="accent-color:var(--accent-blue);width:15px;height:15px;margin-top:2px;flex-shrink:0;">
-                        <span>Auto-pay bills from matching withdrawals <b>(off by default)</b>. A withdrawal links to a bill when its bank description relates to the bill's <b>Name</b> (the raw description / identifier saved on that bill) <b>and</b> the amount matches to the cent <b>and</b> the date is within about 5 days of the bill's due date — e.g. a bill named <b>Affirm</b> catching "AFFIRM PAYMENT" three days late for the exact amount.</span>
+                        <span>Auto-pay bills from matching withdrawals <b>(off at first; your choice is remembered)</b>. A withdrawal links to a bill when its bank description relates to the bill's <b>Name</b> (the raw description / identifier saved on that bill) <b>and</b> the amount matches to the cent <b>and</b> the date is within about 5 days of the bill's due date — or, when the posting date falls outside that window, the one <b>due</b> bill (still awaiting payment for that month) with the same name and exact amount — e.g. a bill named <b>Affirm</b> catching "AFFIRM PAYMENT" for the exact amount even when it posted weeks off the due day.</span>
                     </label>
                     <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:var(--text-secondary);margin-top:10px;cursor:pointer;">
                         <input type="checkbox" id="bankLooseMatch" onchange="bankUpdatePreview()" style="accent-color:var(--accent-blue);width:15px;height:15px;margin-top:2px;flex-shrink:0;">
@@ -4136,14 +4136,16 @@
             document.getElementById('bankImportBtn').style.display = 'none';
             document.getElementById('bankImportSummary').innerHTML = '';
             document.getElementById('bankImportPreview').innerHTML = '';
-            // Withdrawals never auto-link to a bill by default. Auto-pay is an
-            // explicit opt-in per import (the unique-substring fallback nests
-            // under it), so a plain statement import only ever creates bank
-            // transactions — tag one afterwards to turn it into a bill payment.
+            // Withdrawals never auto-link to a bill until auto-pay has been
+            // explicitly enabled once (the unique-substring fallback nests
+            // under it). The CHOICE is remembered per browser, so a statement
+            // import only has to be configured once — a fresh browser still
+            // starts unchecked, and a plain import only ever creates bank
+            // transactions (tag one afterwards to turn it into a payment).
             const autoLink = document.getElementById('bankAutoLinkBills');
-            if (autoLink) autoLink.checked = false;
+            if (autoLink) autoLink.checked = bfBankPrefGet('bank_autolink');
             const loose = document.getElementById('bankLooseMatch');
-            if (loose) loose.checked = false;
+            if (loose) loose.checked = bfBankPrefGet('bank_loosematch');
             document.getElementById('bankImportModal').classList.add('active');
         }
         function closeBankImportModal() { document.getElementById('bankImportModal').classList.remove('active'); bankImportAccId = null; bankImportData = null; }
@@ -4242,6 +4244,11 @@
             return last.balance;
         }
         function bankUpdatePreview() {
+            // The auto-pay toggles are remembered for the next import (these
+            // checkboxes are wired here as their onchange handler), so a
+            // statement import only has to be configured once.
+            bfBankPrefSet('bank_autolink', bankAutoLinkEnabled());
+            bfBankPrefSet('bank_loosematch', bankLooseMatchEnabled());
             const rowsFile = buildBankRows();
             bankImportData.finalBalanceDate = '';
             bankImportData.finalBalance = bankDetectFinalBalance(rowsFile);
@@ -4274,7 +4281,7 @@
                 <div style="${cell}"><div style="font-size:11px;color:var(--text-muted);">Credits (in)</div><div style="font-size:16px;font-weight:800;color:var(--accent-green);">+${formatCurrency(inT)}</div></div>
                 <div style="${cell}"><div style="font-size:11px;color:var(--text-muted);">Debits (out)</div><div style="font-size:16px;font-weight:800;color:var(--accent-red);">-${formatCurrency(outT)}</div></div>
                 <div style="${cell}"><div style="font-size:11px;color:var(--text-muted);">Statement balance</div><div style="font-size:16px;font-weight:800;color:var(--accent-blue);">${bankImportData.finalBalance === null ? 'n/a' : formatCurrency(bankImportData.finalBalance)}</div></div></div>
-                <p style="font-size:12px;color:var(--text-muted);margin:10px 0 0;">Span: ${span}. Credits become deposits, debits become bank transactions (withdrawals never auto-link to a bill unless you enable it below); rows already in the account are updated in place (posted amount/description wins), new rows are added, and debits matching an existing bill payment are skipped.${bankAutoLinkEnabled() && autoLink.length ? ` <b style="color:var(--accent-blue);">${autoLink.length} row(s) will auto-pay a bill</b> — matched on the bill's raw bank description (its Name), shown as “→ bill” below.` : ''}${bankImportData.finalBalance === null ? ' No Balance column — amounts apply on top of the current balance.' : ` Balance will be set to the statement balance (${formatCurrency(bankImportData.finalBalance)}${bankImportData.finalBalanceDate ? ', as of ' + formatDate(bankImportData.finalBalanceDate) : ''}).`}</p>${keysHtml}`;
+                <p style="font-size:12px;color:var(--text-muted);margin:10px 0 0;">Span: ${span}. Credits become deposits, debits become bank transactions (withdrawals never auto-link to a bill unless you enable it below); rows already in the account are updated in place (posted amount/description wins), new rows are added, and debits matching an existing bill payment are skipped.${bankAutoLinkEnabled() && autoLink.length ? ` <b style="color:var(--accent-blue);">${autoLink.length} row(s) will auto-pay a bill</b> — matched on the bill's raw bank description (its Name), amount and due state, shown as “→ bill” below.` : ''}${bankImportData.finalBalance === null ? ' No Balance column — amounts apply on top of the current balance.' : ` Balance will be set to the statement balance (${formatCurrency(bankImportData.finalBalance)}${bankImportData.finalBalanceDate ? ', as of ' + formatDate(bankImportData.finalBalanceDate) : ''}).`}</p>${keysHtml}`;
             const tail = rows.slice(-30).reverse();
             document.getElementById('bankImportPreview').innerHTML = rows.length ? `<table class="bank-table"><thead><tr><th>Date</th><th>Description</th><th>Match key</th><th>Debit</th><th>Credit</th><th>Balance</th></tr></thead><tbody>${tail.map(r => `<tr><td>${formatDate(r.date)}</td><td class="clip">${bfEscapeHtml(r.note)}${(() => { const mb = bankRowBill(r); return mb ? ` <span style="color:var(--accent-blue);">→ ${bfEscapeHtml(billTitle(mb))}</span>` : ''; })()}</td><td class="clip"><code style="font-size:11px;color:var(--text-secondary);">${bfEscapeHtml(bfMatchKey(r.desc || r.note) || '—')}</code></td><td style="color:var(--accent-red);">${r.debit ? formatCurrency(r.debit) : ''}</td><td style="color:var(--accent-green);">${r.credit ? formatCurrency(r.credit) : ''}</td><td>${r.balance === null ? '' : formatCurrency(r.balance)}</td></tr>`).join('')}</tbody></table><p style="font-size:11px;color:var(--text-muted);margin:6px 0 0;">Showing the ${Math.min(30, rows.length)} most recent of ${rows.length} row(s).</p>` : '<p style="color:var(--accent-red);font-size:13px;">No rows with a valid date and amount were found — check the column mapping above.</p>';
         }
@@ -4311,7 +4318,8 @@
                     acc.deposits.push(nd); addedDep.add(nd); nIn++; inT += r.credit;
                 } else if (r.debit > 0) {
                     // Auto-link by the bill's raw bank description (its Name).
-                    // Gated by the per-import "auto-pay" opt-in — off by default.
+                    // Gated by the remembered "auto-pay" opt-in — off until
+                    // enabled once.
                     const mb = bankRowBill(r);
                     if (mb) {
                         mb.payments = mb.payments || [];
@@ -4383,6 +4391,9 @@
         // is dated within this many days of the bill's due date (weekends,
         // processing and autopay timing all shift the date a little). The bill's
         // Name key must contribute at least this many characters to the match.
+        // Rows dated further out can still pay the bill that is actually DUE
+        // (awaiting payment for the row's month) on Name + exact amount alone —
+        // see bfBillAwaitingPayment and step 4b of bfBillForRow.
         const BF_FUZZY_DATE_TOLERANCE_DAYS = 5;
         const BF_FUZZY_NAME_MIN_CHARS = 4;
 
@@ -4425,6 +4436,22 @@
             const days = bfClosestOccurrenceDays(b, row.date);
             return days !== null && days <= BF_FUZZY_DATE_TOLERANCE_DAYS;
         }
+        // Is this bill still AWAITING PAYMENT for the calendar month the row
+        // was posted in? billMonthStatus is the ONE definition of a month's
+        // status (the bills list, dashboard cards and calendar all use it), so
+        // "due" here means exactly what the app shows: pending or overdue for
+        // that month — not already paid, not a future (scheduled) month.
+        // Because a payment recorded for that month — by an earlier row of
+        // this same import, a manual payment or a previous import — flips the
+        // status to 'paid', the due-bill fallback can never pay the same bill
+        // twice for one month.
+        function bfBillAwaitingPayment(b, rowDate) {
+            if (!b || !rowDate) return false;
+            const d = new Date(rowDate + 'T00:00:00');
+            if (isNaN(d.getTime())) return false;
+            const st = billMonthStatus(b, d.getFullYear(), d.getMonth());
+            return st === 'pending' || st === 'overdue';
+        }
 
         // Auto-link an imported bank row to a bill, using the bill's RAW bank
         // description / identifier (its Name) — never the friendly Title.
@@ -4437,6 +4464,11 @@
         //      whose amount matches to the cent AND whose due date is within a
         //      few days of the row — e.g. a bill named "Affirm" catching
         //      "AFFIRM PAYMENT" three days after its due date for $137.42,
+        //   4b) (auto-pay on) the posting date fell OUTSIDE that few-day window,
+        //      but exactly one bill still awaiting payment for the row's month
+        //      relates to the row on Name + exact amount — the statement pays
+        //      the bill that is DUE even when the money moved weeks off the
+        //      due day (autopay ran early, statement closed late),
         //   5) (opt-in loose) exactly one bill whose Name key (5+ chars) appears
         //      inside the row's key, with no amount/date requirement.
         // AMBIGUITY RULE: if any step matches MORE THAN ONE bill the row is left
@@ -4480,6 +4512,24 @@
                 });
                 if (cands.length === 1) return cands[0];
             }
+            // 4b) Same name + exact-amount rule, aimed at the bill that is
+            // actually DUE: autopay can post weeks off the due day (statement
+            // closed late, due date approximated), and then the strict
+            // few-day window finds nobody even though the amount and the name
+            // agree exactly. Pay the ONE bill that relates on name + amount
+            // and is still awaiting payment for the row's month. Unique match
+            // only — two due bills sharing a name and amount are left
+            // unlinked, never guessed between.
+            if (fuzzy && key) {
+                const due = bills.filter(b => {
+                    const nk = bfMatchKey(b.name || '');
+                    if (!nk || nk.length < BF_FUZZY_NAME_MIN_CHARS) return false;
+                    if (key.indexOf(nk) === -1 && nk.indexOf(key) === -1) return false;
+                    if (Math.abs((Number(b.amount) || 0) - bfRowOutAmount(row)) >= 0.005) return false;
+                    return bfBillAwaitingPayment(b, row.date);
+                });
+                if (due.length === 1) return due[0];
+            }
             // 5) (opt-in loose) bare substring, no amount/date required.
             if (loose && key) {
                 const cands = bills.filter(b => { const nk = bfMatchKey(b.name || ''); return nk.length >= 5 && key.indexOf(nk) !== -1; });
@@ -4497,9 +4547,18 @@
                 return (nk && nk === key) || (b.matchKey && b.matchKey === key);
             }).length;
         }
-        // Auto-linking a withdrawal to a bill is an explicit opt-in per import.
-        // Off by default: a statement import must never silently turn a
-        // withdrawal into a bill payment.
+        // Auto-linking a withdrawal to a bill is an explicit opt-in, remembered
+        // per browser (bfBankPrefGet/bfBankPrefSet below): a statement import
+        // must never silently turn a withdrawal into a bill payment before
+        // auto-pay has been switched on once.
+        // Remembered auto-pay choices (per browser). localStorage with the
+        // same guard the theme engine uses — private browsing just skips it.
+        function bfBankPrefGet(key) {
+            try { return localStorage.getItem('billflow_' + key) === '1'; } catch (e) { return false; }
+        }
+        function bfBankPrefSet(key, on) {
+            try { if (on) localStorage.setItem('billflow_' + key, '1'); else localStorage.removeItem('billflow_' + key); } catch (e) { /* storage unavailable — the choice just won't persist */ }
+        }
         function bankAutoLinkEnabled() {
             const el = document.getElementById('bankAutoLinkBills');
             return !!(el && el.checked);

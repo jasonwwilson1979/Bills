@@ -95,6 +95,16 @@ Notes:
   Signatures set by "Tag as bill" still work, including older letters-only ones
   (used only when the bill has no Name key of its own, so a stale tag can never
   hijack rows belonging to a different account).
+
+  With the auto-pay checkbox enabled (the choice is **remembered between
+  imports**, so it only has to be ticked once per browser), matching is
+  **Name + exact amount + date**: the row may post up to 5 days off the bill's
+  due day, and a withdrawal posted even further out can still pay the one bill
+  that is **due** for that month (pending or overdue — the same status the
+  bills list shows) when its name relates and the amount matches to the cent.
+  A bill already paid that month is never double-paid and a future (scheduled)
+  bill is never paid early; ambiguous matches stay unlinked rather than
+  guessed.
 - **Scheduled** is a first-class bill status for anything dated in the future:
   it is selectable in the bill form ("Scheduled — not due yet") and applied
   automatically to any unpaid bill whose due date has not arrived yet, so a

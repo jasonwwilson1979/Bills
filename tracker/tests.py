@@ -769,10 +769,11 @@ class TemplateScriptTests(TestCase):
         self.assertNotIn('onclick="filterActivityByYear(', html)
 
     def test_withdrawals_do_not_auto_link_on_import(self):
-        """Bank imports never auto-link a withdrawal to a bill unless the user
-        explicitly opts in: the auto-pay checkbox is off by default, every
-        auto-link call site goes through the gated resolver, and the resolver
-        returns null while auto-pay is off."""
+        """Bank imports never auto-link a withdrawal to a bill until auto-pay
+        has been explicitly enabled once: the dialog starts unchecked on a
+        fresh browser, the choice is REMEMBERED between imports (per browser),
+        every auto-link call site goes through the gated resolver, and the
+        resolver returns null while auto-pay is off."""
         from django.conf import settings
 
         path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
@@ -780,9 +781,16 @@ class TemplateScriptTests(TestCase):
             html = fh.read()
         for needle in ('id="bankAutoLinkBills"', 'function bankAutoLinkEnabled(',
                        'function bankRowBill(',
-                       'if (autoLink) autoLink.checked = false;',
+                       "if (autoLink) autoLink.checked = bfBankPrefGet('bank_autolink');",
+                       "if (loose) loose.checked = bfBankPrefGet('bank_loosematch');",
+                       'function bfBankPrefGet(', 'function bfBankPrefSet(',
+                       "bfBankPrefSet('bank_autolink', bankAutoLinkEnabled());",
+                       "bfBankPrefSet('bank_loosematch', bankLooseMatchEnabled());",
                        'if (!bankAutoLinkEnabled()) return null;'):
             self.assertIn(needle, html)
+        # The old force-off-every-time behaviour is gone: the choice persists.
+        self.assertNotIn('if (autoLink) autoLink.checked = false;', html)
+        self.assertNotIn('if (loose) loose.checked = false;', html)
         # Import, the preview count, the per-row preview annotation and the key
         # summary all use the gated resolver (so the preview cannot disagree
         # with the import). One extra hit is the function definition itself.
@@ -872,8 +880,6 @@ class TemplateScriptTests(TestCase):
                        'function bfDropSupersededDebit(',
                        'function bankAutoLinkEnabled(', 'function bankRowBill(',
                        'id="bankAutoLinkBills"',
-                       'if (autoLink) autoLink.checked = false;',
-                       'if (loose) loose.checked = false;',
                        'bfDropSupersededDebit(acc, r, claimedDeb, addedDeb);',
                        'return cands.length === 1 ? cands[0] : null;'):
             self.assertIn(needle, html)
@@ -1072,10 +1078,31 @@ class TemplateScriptTests(TestCase):
                        'return bfBillForRow(r, bankLooseMatchEnabled(), true);'):
             self.assertIn(needle, html)
 
+    def test_autolink_falls_back_to_the_bill_due_by_name_and_amount(self):
+        """When auto-pay is on and the posting date falls outside the few-day
+        window around the bill's due date, the row can still pay the ONE bill
+        that is actually due for the row's month — same name relation, amount
+        matched to the cent — so a statement whose payments post weeks off the
+        due day still settles its bills. A bill already paid that month is
+        never double-paid and a scheduled (future) bill is never paid early."""
+        from django.conf import settings
 
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('function bfBillAwaitingPayment(',
+                       'const st = billMonthStatus(b, d.getFullYear(), d.getMonth());',
+                       "return st === 'pending' || st === 'overdue';",
+                       'return bfBillAwaitingPayment(b, row.date);',
+                       'const due = bills.filter(b => {',
+                       'if (due.length === 1) return due[0];',
+                       'if (Math.abs((Number(b.amount) || 0) - bfRowOutAmount(row)) >= 0.005) return false;',
+                       'see bfBillAwaitingPayment and step 4b of bfBillForRow.'):
             self.assertIn(needle, html)
-        # Both boxes advertise the wider search.
-        self.assertIn('Search anything', html)
+        # The due fallback sits AFTER the tight date-window rule and BEFORE the
+        # loose substring fallback, so a near-due row still prefers the date.
+        self.assertLess(html.index('return bfBillAwaitingPayment(b, row.date);'),
+                        html.index('nk.length >= 5 && key.indexOf(nk) !== -1'))
 
 
     def test_all_bills_sorts_by_the_date_shown(self):
