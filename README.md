@@ -152,6 +152,18 @@ Notes:
   **Record** marks bills due up to the payment's month as paid while **keeping
   later-month plans** on the paycheck. Older single-amount plans migrate
   automatically into the new per-month format.
+- **Filter bills by cadence — and a real yearly view.** All Bills has a second
+  filter row: **All types / Monthly / Yearly / One-off** (stacks with the
+  status tabs and search). The **Yearly** tab ignores the month navigator and
+  lists every yearly bill sorted by next due date — each row shows that
+  occurrence's status — with a summary strip (count · total/yr · ≈ per month ·
+  next due), since a yearly bill is otherwise visible only in its due month.
+- **Savings calculator: search + recurring visibility.** The bill picker has
+  the same "search anything" box plus **Monthly / Yearly / One-off** tabs, and
+  every row carries a cadence badge — yearly bills read `$189/yr · ≈ $15.75/mo`
+  instead of a misleading `/mo`. Select-all applies to the **visible**
+  (filtered) list, and all savings totals count a yearly bill as one twelfth
+  per month, so the yearly-savings number stays honest.
 
 ## Deploying to an Ubuntu server
 

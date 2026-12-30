@@ -713,6 +713,50 @@ class TemplateScriptTests(TestCase):
         # Legacy flat allocations are migrated into the plan's own month.
         self.assertIn('allocs[bid] = v > 0 ? { [fallbackYm]: Math.round(v * 100) / 100 } : {};', html)
 
+    def test_all_bills_cadence_filter_and_yearly_view_exist(self):
+        """All Bills gains a cadence filter (All types / Monthly / Yearly /
+        One-off) next to the status tabs. The Yearly tab is the month-
+        independent view of yearly bills — they only fall due one month a
+        year, so it lists every one of them with its next due date and the
+        status of that upcoming occurrence, plus a yearly summary strip."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('let allBillsCadence', 'function filterAllBillsCadence(',
+                       'function bfBillCadence(', "filterAllBillsCadence('monthly', this)",
+                       "filterAllBillsCadence('yearly', this)", "filterAllBillsCadence('oneoff', this)",
+                       "if (allBillsCadence === 'yearly') {",
+                       'function renderYearlySummary(', 'Yearly bills — every month of the year',
+                       'renderBillRow(b, view, planOccurrence(b).st)',
+                       'function renderBillRow(bill, view, stOverride)'):
+            self.assertIn(needle, html)
+        # The status tabs and the month view still work exactly as before.
+        self.assertIn("filterAllBills('scheduled', this)", html)
+        self.assertIn('renderBillRow(b, view)', html)
+
+    def test_savings_search_and_cadence_filters_exist(self):
+        """Savings calculator gains a search box and cadence tabs (Monthly /
+        Yearly / One-off) with per-bill cadence badges; yearly bills display
+        /yr plus their monthly equivalent, select-all applies to the visible
+        (filtered) list, and every savings total counts a yearly bill as one
+        twelfth per month instead of its full amount."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('id="savingsSearch"', 'function savingsSearchChanged(',
+                       'let savingsCadence', 'function filterSavingsCadence(',
+                       "filterSavingsCadence('yearly', this)",
+                       'function savingsVisibleBills(', 'function savingsMonthlyEquiv(',
+                       'savings-bill-cadence yearly',
+                       '/yr · ≈ ${formatCurrency(savingsMonthlyEquiv(bill))}/mo',
+                       's+savingsMonthlyEquiv(b)', 'Yearly bills included',
+                       'function toggleAllSavings()'):
+            self.assertIn(needle, html)
+
     def test_rich_notes_and_bill_tags_exist(self):
         """Rich notes editor (with sanitizer), expandable note panels, bill
         tags in chat, and scroll-reset on page switch."""
@@ -963,7 +1007,7 @@ class TemplateScriptTests(TestCase):
                        'function billNowStatus(',
                        "return d > today ? 'scheduled' : b.status;",
                        "if (b.status !== 'paid' && (y > now.getFullYear() || (y === now.getFullYear() && m > now.getMonth()))) return 'scheduled';",
-                       'const st=view?billMonthStatus(bill,view.y,view.m):billNowStatus(bill);',
+                       'const st=stOverride||(view?billMonthStatus(bill,view.y,view.m):billNowStatus(bill));',
                        'bills.filter(b=>billNowStatus(b)===currentFilter)',
                        "onclick=\"filterBills('scheduled', this)\"",
                        "onclick=\"filterAllBills('scheduled', this)\"",
