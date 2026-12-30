@@ -194,6 +194,15 @@ Notes:
   that); trips are one-off. "Coming up next" lists the six nearest events
   across all months. Everything saves with the account, rides along in
   backups, and stays editable.
+- **Events can be funded from a paycheck.** The event form has a "Take budget
+  from paycheck" picker (fed by your Paycheck Plan paychecks), and events show
+  up **inside the Paycheck Planner** next to bills in the month view —
+  assignable to any paycheck, included in **Auto-plan month**, counted in the
+  planned/leftover totals, and listed on the paycheck's plan with their type
+  icon. **Record** takes event budgets out of the chosen account like bill
+  payments ("… and $120.00 set aside for 1 event(s)"), without touching any
+  bill. Assignments are per (event, month), so a yearly event can ride a
+  different paycheck each year.
 - **Reports render the moment you open them.** Switching to Reports (or
   changing any data) refreshes the active report view — no more zeros until a
   refresh — and the Overview trend chart now shows real billed totals for the

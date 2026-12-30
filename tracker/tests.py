@@ -734,8 +734,8 @@ class TemplateScriptTests(TestCase):
                        'function planRenderMonth(', 'function planTabLabel(',
                        'id="planMonthNav"', 'id="planMonthList"', 'id="planMonthSummary"',
                        'id="planWaitingLabel"',
-                       "onchange=\"planAssign(${r.b.id},'${r.ym}',this.value ? parseInt(this.value) : null)\"",
-                       "onchange=\"planSetMonthAlloc(${r.b.id},'${r.ym}',this.value)\"",
+                       "onchange=\"planAssign(${keyArg},'${r.ym}',this.value ? parseInt(this.value) : null)\"",
+                       "onchange=\"planSetMonthAlloc(${keyArg},'${r.ym}',this.value)\"",
                        'planClaimedBy(r.b.id, planYm(r.occ.date), p.id)',
                        'const curYm = planYm(date);', 'e.ym <= curYm'):
             self.assertIn(needle, html)
@@ -850,6 +850,33 @@ class TemplateScriptTests(TestCase):
         for needle in ('events: bfState.events || [],', 'bfState.events = Array.isArray(p.events) ? p.events : [];',
                        'events: Array.isArray(doc.events) ? doc.events : []', 'bfState.events=[];'):
             self.assertIn(needle, html)
+
+    def test_events_fund_from_paychecks_and_show_in_planner(self):
+        """Events ride on paychecks: the event modal picks the funding paycheck,
+        the paycheck planner's month view lists events next to bills (with the
+        'e<id>' allocation namespace — assignable, auto-planned, counted in the
+        planned/unplanned totals), the paycheck's plan list shows event budgets
+        with their type icon, and Record takes event money out of the account
+        without touching any bill."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('function renderEventPlanOptions(', 'id="eventPlanSelect"',
+                       "planClaimedBy('e' + e.id, planYm(date), null)",
+                       "const key = 'e' + e.id;",
+                       "planClaimedBy('e' + saved.id, targetYm, null)",
+                       "planAssign('e' + saved.id, targetYm, chosen)",
+                       "planClaimedBy(key, ym, null) || planActive()",
+                       'planClaimedBy(r.key, r.ym, null)',
+                       'planAllocSet(pick, r.key, r.ym, r.owed)',
+                       'const keyArg = r.isEvent ?',
+                       'planAllocSet(p, e.key, e.ym, 0);',
+                       'set aside for', 'eventId: bid.charAt(0) === \'e\''):
+            self.assertIn(needle, html)
+        # Bills keep their plain numeric-id onchange; events use the quoted key.
+        self.assertIn("planAssign(${keyArg},'${r.ym}',this.value ? parseInt(this.value) : null)", html)
 
     def test_all_bills_cadence_filter_and_yearly_view_exist(self):
         """All Bills gains a cadence filter (All types / Monthly / Yearly /

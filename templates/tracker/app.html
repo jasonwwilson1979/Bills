@@ -1404,6 +1404,7 @@
                     <div class="form-group"><label class="form-label">Date</label><input type="date" class="form-input" id="eventDate"></div>
                     <div class="form-group"><label class="form-label">Budget ($)</label><input type="number" class="form-input" id="eventBudget" placeholder="0.00" step="0.01" min="0"></div>
                 </div>
+                <div class="form-group"><label class="form-label">Take budget from paycheck</label><select class="form-select" id="eventPlanSelect"></select><p class="form-hint" id="eventPlanHint"></p></div>
                 <label style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-secondary);cursor:pointer;margin-top:4px;">
                     <input type="checkbox" id="eventYearly" style="accent-color:var(--accent-blue);width:15px;height:15px;">
                     <span>Repeats every year on this date (birthdays &amp; holidays)</span>
@@ -4210,13 +4211,17 @@
             const key = String(billId);
             return plansGet().find(pl => pl.id !== excludeId && pl.allocations && pl.allocations[key] && (pl.allocations[key][ym] || 0) > 0) || null;
         }
-        // ---- per-(bill, month) allocation helpers ----
-        // Flat list of every planned occurrence on a plan: { billId, ym, amt }.
+        // ---- per-(bill or event, month) allocation helpers ----
+        // Allocation keys are the item's id as a string; bills use their numeric
+        // id, EVENTS use an 'e<id>' namespace so both live side by side in the
+        // same paycheck plan (an event's budget is taken out of a paycheck
+        // exactly like a bill's payment).
+        // Flat list of every planned occurrence on a plan: { key, billId, eventId, ym, amt }.
         function planAllocEntries(p) {
             const out = [];
             Object.keys(p.allocations || {}).forEach(bid => {
                 const months = p.allocations[bid] || {};
-                Object.keys(months).forEach(ym => { if ((months[ym] || 0) > 0) out.push({ billId: parseInt(bid), ym: ym, amt: months[ym] }); });
+                Object.keys(months).forEach(ym => { if ((months[ym] || 0) > 0) out.push({ key: bid, billId: /^\d/.test(bid) ? parseInt(bid) : null, eventId: bid.charAt(0) === 'e' ? parseInt(bid.slice(1), 10) : null, ym: ym, amt: months[ym] }); });
             });
             return out;
         }
@@ -4289,51 +4294,62 @@
             planActive().allocations = {};
             saveData(); planRenderTabs(); planRenderLists(); showToast('Allocations cleared for this paycheck.', 'info');
         }
-        // Move a (bill, month) occurrence to another paycheck — or off the plan
-        // entirely when planId is null. Clearing it from the previous paycheck
-        // first is what makes "reassign" one action instead of two. A fresh
-        // assignment starts at the full monthly amount; tweak it afterwards.
-        function planAssign(billId, ym, planId) {
+        // Move a (bill or event, month) occurrence to another paycheck — or off
+        // the plan entirely when planId is null. Clearing it from the previous
+        // paycheck first is what makes "reassign" one action instead of two. A
+        // fresh assignment starts at the full amount (a bill's monthly payment
+        // / an event's budget); tweak it afterwards. Bills pass their numeric
+        // id; events pass an 'e<id>' key.
+        function planAssign(key, ym, planId) {
             if (planReadOnly()) { showToast('👁️ View-only access.', 'info'); return; }
-            const b = bills.find(x => x.id === billId); if (!b) return;
+            const isEvent = typeof key === 'string' && key.charAt(0) === 'e';
+            const item = isEvent ? eventsGet().find(x => x.id === parseInt(String(key).slice(1), 10)) : bills.find(x => x.id === key);
+            if (!item) return;
             const target = planId ? plansGet().find(x => x.id === planId) : null;
-            plansGet().forEach(pl => { if ((!target || pl.id !== target.id) && planAllocGet(pl, billId, ym) > 0) planAllocSet(pl, billId, ym, 0); });
+            plansGet().forEach(pl => { if ((!target || pl.id !== target.id) && planAllocGet(pl, key, ym) > 0) planAllocSet(pl, key, ym, 0); });
             if (target) {
-                const st = billMonthStatus(b, parseInt(ym.slice(0, 4), 10), parseInt(ym.slice(5, 7), 10) - 1);
-                const max = planBillRemaining(b, st);
-                const cur = planAllocGet(target, billId, ym);
-                planAllocSet(target, billId, ym, cur > 0 ? Math.min(cur, max) : max);
+                const max = isEvent ? (item.budget || 0) : planBillRemaining(item, billMonthStatus(item, parseInt(ym.slice(0, 4), 10), parseInt(ym.slice(5, 7), 10) - 1));
+                const cur = planAllocGet(target, key, ym);
+                planAllocSet(target, key, ym, cur > 0 ? Math.min(cur, max) : max);
             }
             saveData(); planRenderTabs(); planRenderLists();
         }
         // Amount edit on a month row: goes to whichever paycheck currently
         // holds the assignment (rows are only editable when assigned).
-        function planSetMonthAlloc(billId, ym, value) {
+        function planSetMonthAlloc(key, ym, value) {
             if (planReadOnly()) { showToast('👁️ View-only access.', 'info'); return; }
-            const b = bills.find(x => x.id === billId); if (!b) return;
-            const st = billMonthStatus(b, parseInt(ym.slice(0, 4), 10), parseInt(ym.slice(5, 7), 10) - 1);
-            const max = planBillRemaining(b, st);
+            const isEvent = typeof key === 'string' && key.charAt(0) === 'e';
+            const item = isEvent ? eventsGet().find(x => x.id === parseInt(String(key).slice(1), 10)) : bills.find(x => x.id === key);
+            if (!item) return;
+            const max = isEvent ? (item.budget || 0) : planBillRemaining(item, billMonthStatus(item, parseInt(ym.slice(0, 4), 10), parseInt(ym.slice(5, 7), 10) - 1));
             let amt = parseFloat(value) || 0;
             if (amt < 0) amt = 0;
             if (amt > max) amt = max;
             amt = Math.round(amt * 100) / 100;
-            const owner = planClaimedBy(billId, ym, null) || planActive();
-            planAllocSet(owner, billId, ym, amt);
+            const owner = planClaimedBy(key, ym, null) || planActive();
+            planAllocSet(owner, key, ym, amt);
             saveData(); planRenderTabs(); planRenderLists();
         }
-        // Every bill due in the month the planner is viewing, one row per
-        // occurrence: the date that month shows, its per-month status, the
-        // amount still owed and the paycheck (if any) that plans it. This is
-        // the ONE definition of "this month's plannable bills".
+        // Every bill AND event due in the month the planner is viewing, one row
+        // per occurrence: the date that month shows, its status (events are
+        // always open — their budget is what gets set aside), the amount still
+        // owed (a bill's payment / an event's budget) and the paycheck (if any)
+        // that plans it. This is the ONE definition of "this month's plannables".
         function planMonthRows() {
             const y = planViewDate.getFullYear(), m = planViewDate.getMonth();
             const ym = y + '-' + String(m + 1).padStart(2, '0');
-            return bfBillsInMonth(y, m)
+            const billRows = bfBillsInMonth(y, m)
                 .map(b => {
                     const st = billMonthStatus(b, y, m);
-                    return { b: b, ym: ym, date: getProjectedDueDate(b, new Date(y, m, 1)), st: st, owed: planBillRemaining(b, st), owner: planClaimedBy(b.id, ym, null) };
-                })
-                .sort((a, b2) => (a.date < b2.date ? -1 : 1));
+                    return { isEvent: false, key: String(b.id), b: b, ym: ym, date: getProjectedDueDate(b, new Date(y, m, 1)), st: st, owed: planBillRemaining(b, st), owner: planClaimedBy(b.id, ym, null) };
+                });
+            const eventRows = eventsGet()
+                .filter(e => eventOccursIn(e, y, m))
+                .map(e => {
+                    const key = 'e' + e.id;
+                    return { isEvent: true, key: key, b: e, ym: ym, date: eventDateIn(e, y, m), st: 'pending', owed: e.budget || 0, owner: planClaimedBy(key, ym, null) };
+                });
+            return billRows.concat(eventRows).sort((a, b2) => (a.date < b2.date ? -1 : 1));
         }
         function planMonthLabel() { return `${monthNames[planViewDate.getMonth()]} ${planViewDate.getFullYear()}`; }
         function planStatusTag(st) {
@@ -4356,11 +4372,11 @@
             if (!dated.length) { showToast('Add a paycheck date first (Amount & dates above).', 'error'); return; }
             let n = 0;
             planMonthRows().forEach(r => {
-                if (r.st === 'paid' || !(r.owed > 0) || planClaimedBy(r.b.id, r.ym, null)) return;
+                if (r.st === 'paid' || !(r.owed > 0) || planClaimedBy(r.key, r.ym, null)) return;
                 let pick = null;
                 for (let i = dated.length - 1; i >= 0; i--) { if (dated[i].date <= r.date) { pick = dated[i]; break; } }
                 if (!pick) pick = dated[0];
-                planAllocSet(pick, r.b.id, r.ym, r.owed);
+                planAllocSet(pick, r.key, r.ym, r.owed);
                 n++;
             });
             saveData(); planRenderTabs(); planRenderLists();
@@ -4454,15 +4470,26 @@
             if (!el) return;
             const picker = r => {
                 const opts = plansGet().map(p2 => `<option value="${p2.id}"${r.owner && r.owner.id === p2.id ? ' selected' : ''}>${bfEscapeHtml(planTabLabel(p2))}${p2.amount ? ` · ${formatCurrency(p2.amount)}` : ''}</option>`).join('');
-                return `<select class="form-select" style="width:180px;" onchange="planAssign(${r.b.id},'${r.ym}',this.value ? parseInt(this.value) : null)"><option value="">— not planned —</option>${opts}</select>`
-                    + `<input type="number" class="form-input" style="width:105px;" min="0" step="0.01" max="${r.owed}" value="${r.owner ? planAllocGet(r.owner, r.b.id, r.ym) : ''}" placeholder="${r.owed ? r.owed.toFixed(2) : ''}"${r.owner ? '' : ' disabled title="Pick a paycheck first"'} onchange="planSetMonthAlloc(${r.b.id},'${r.ym}',this.value)">`;
+                const keyArg = r.isEvent ? `'${r.key}'` : r.b.id;
+                return `<select class="form-select" style="width:180px;" onchange="planAssign(${keyArg},'${r.ym}',this.value ? parseInt(this.value) : null)"><option value="">— not planned —</option>${opts}</select>`
+                    + `<input type="number" class="form-input" style="width:105px;" min="0" step="0.01" max="${r.owed}" value="${r.owner ? planAllocGet(r.owner, r.key, r.ym) : ''}" placeholder="${r.owed ? r.owed.toFixed(2) : ''}"${r.owner ? '' : ' disabled title="Pick a paycheck first"'} onchange="planSetMonthAlloc(${keyArg},'${r.ym}',this.value)">`;
+            };
+            const rowIcon = r => {
+                if (!r.isEvent) return '';
+                const t = EVENT_TYPES[r.b.type] || EVENT_TYPES.other;
+                return `<div style="width:34px;height:34px;border-radius:var(--radius-sm);background:${t.color}1f;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas ${t.icon}" style="color:${t.color};font-size:13px;"></i></div>`;
             };
             el.innerHTML = rows.length ? rows.map(r => {
-                const paid = r.st === 'paid';
-                return `<div class="setting-row"${paid ? ' style="align-items:center;opacity:.65;"' : ' style="align-items:center;"'}><div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(billTitle(r.b))} <span style="color:var(--text-muted);font-weight:400;">· due ${formatDate(r.date)}${planStatusTag(r.st)}</span></h4><p>Monthly payment ${formatCurrency(r.owed)}${r.b.isPayoff ? ` · balance ${formatCurrency(planBillBalance(r.b))} left` : ''}${r.owner && !paid ? ` · planned on <b>${bfEscapeHtml(planTabLabel(r.owner))}</b>` : ''}</p></div><div style="display:flex;gap:8px;align-items:center;">${paid ? '<span style="color:var(--accent-green);font-size:13px;font-weight:700;">✓ Paid</span>' : picker(r)}</div></div>`;
-            }).join('') : `<p style="color:var(--text-muted);font-size:13px;">No bills are due in ${planMonthLabel()} — use the arrows above to look ahead.</p>`;
+                const paid = !r.isEvent && r.st === 'paid';
+                const what = r.isEvent ? 'Budget' : 'Monthly payment';
+                const extra = r.isEvent
+                    ? `${r.b.person ? ` · for ${bfEscapeHtml(r.b.person)}` : ''}${r.b.yearly ? ' · yearly' : ''}`
+                    : r.b.isPayoff ? ` · balance ${formatCurrency(planBillBalance(r.b))} left` : '';
+                const title = r.isEvent ? bfEscapeHtml(r.b.title) + ' <span class="savings-bill-cadence yearly">Event</span>' : bfEscapeHtml(billTitle(r.b));
+                return `<div class="setting-row"${paid ? ' style="align-items:center;opacity:.65;"' : ' style="align-items:center;"'}>${rowIcon(r)}<div class="setting-info"><h4 style="font-size:14px;">${title} <span style="color:var(--text-muted);font-weight:400;">· due ${formatDate(r.date)}${planStatusTag(r.st)}</span></h4><p>${what} ${formatCurrency(r.owed)}${extra}${r.owner && !paid ? ` · planned on <b>${bfEscapeHtml(planTabLabel(r.owner))}</b>` : ''}</p></div><div style="display:flex;gap:8px;align-items:center;">${paid ? '<span style="color:var(--accent-green);font-size:13px;font-weight:700;">✓ Paid</span>' : picker(r)}</div></div>`;
+            }).join('') : `<p style="color:var(--text-muted);font-size:13px;">No bills or events in ${planMonthLabel()} — use the arrows above to look ahead.</p>`;
             const plannable = rows.filter(r => r.st !== 'paid');
-            const plannedTotal = plannable.reduce((s, r) => s + (r.owner ? Math.min(planAllocGet(r.owner, r.b.id, r.ym), r.owed) : 0), 0);
+            const plannedTotal = plannable.reduce((s, r) => s + (r.owner ? Math.min(planAllocGet(r.owner, r.key, r.ym), r.owed) : 0), 0);
             const unTotal = plannable.reduce((s, r) => s + (r.owner ? 0 : r.owed), 0);
             const sumEl = document.getElementById('planMonthSummary');
             if (sumEl) sumEl.innerHTML = plannable.length
@@ -4492,18 +4519,34 @@
             }
             planRenderMonthNav();
             planRenderMonth();
-            // The active paycheck's own plan, across every month it touches.
-            const entries = planAllocEntries(p).map(e => {
-                const b = bills.find(x => x.id === e.billId);
+            // The active paycheck's own plan, across every month it touches —
+            // bills AND events (an event's budget rides on the paycheck).
+            const entries = planAllocEntries(p).map(en => {
+                if (en.eventId !== null) {
+                    const ev = eventsGet().find(x => x.id === en.eventId);
+                    if (!ev) return null;
+                    const t = EVENT_TYPES[ev.type] || EVENT_TYPES.other;
+                    const y = parseInt(en.ym.slice(0, 4), 10), m = parseInt(en.ym.slice(5, 7), 10) - 1;
+                    return { isEvent: true, key: en.key, b: ev, ym: en.ym, amt: en.amt, owed: ev.budget || 0, date: eventDateIn(ev, y, m), icon: t.icon, color: t.color };
+                }
+                const b = bills.find(x => x.id === en.billId);
                 if (!b) return null;
-                const y = parseInt(e.ym.slice(0, 4), 10), m = parseInt(e.ym.slice(5, 7), 10) - 1;
+                const y = parseInt(en.ym.slice(0, 4), 10), m = parseInt(en.ym.slice(5, 7), 10) - 1;
                 const st = billMonthStatus(b, y, m);
-                return { b: b, ym: e.ym, amt: e.amt, owed: planBillRemaining(b, st), date: getProjectedDueDate(b, new Date(y, m, 1)) };
+                return { isEvent: false, key: en.key, b: b, ym: en.ym, amt: en.amt, owed: planBillRemaining(b, st), date: getProjectedDueDate(b, new Date(y, m, 1)) };
             }).filter(Boolean).sort((a, b2) => (a.ym < b2.ym ? -1 : 1));
             const payEl = document.getElementById('planPayList');
             payEl.innerHTML = entries.length ? entries.map(r => {
                 const partial = r.amt < r.owed - 0.005;
-                return `<div class="setting-row" style="align-items:center;"><div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(billTitle(r.b))} <span style="color:var(--text-muted);font-weight:400;">· ${monthNames[parseInt(r.ym.slice(5, 7), 10) - 1]} ${r.ym.slice(0, 4)} · due ${formatDate(r.date)}${planStatusTag(r.st)}</span></h4><p>Monthly payment ${formatCurrency(r.owed)}${r.b.isPayoff ? ` · balance ${formatCurrency(planBillBalance(r.b))} left` : ''}${partial ? ` — <b style='color:var(--accent-amber);'>partial: ${formatCurrency(Math.max(0, r.owed - r.amt))} of this month's payment unplanned</b>` : ' — fully covered'}</p></div><div style="display:flex;gap:8px;align-items:center;"><input type="number" class="form-input" style="width:110px;" min="0" step="0.01" max="${r.owed}" value="${r.amt}" onchange="planSetMonthAlloc(${r.b.id},'${r.ym}',this.value)"><button class="btn btn-secondary btn-sm" title="Unplan this month" onclick="planAssign(${r.b.id},'${r.ym}',null)"><i class="fas fa-xmark"></i></button></div></div>`;
+                const keyArg = r.isEvent ? `'${r.key}'` : r.b.id;
+                const icon = r.isEvent ? `<div style="width:30px;height:30px;border-radius:var(--radius-sm);background:${r.color}1f;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas ${r.icon}" style="color:${r.color};font-size:12px;"></i></div>` : '';
+                const head = r.isEvent
+                    ? `${bfEscapeHtml(r.b.title)} <span class="savings-bill-cadence yearly">Event</span> <span style="color:var(--text-muted);font-weight:400;">· ${monthNames[parseInt(r.ym.slice(5, 7), 10) - 1]} ${r.ym.slice(0, 4)} · ${formatDate(r.date)}</span>`
+                    : `${bfEscapeHtml(billTitle(r.b))} <span style="color:var(--text-muted);font-weight:400;">· ${monthNames[parseInt(r.ym.slice(5, 7), 10) - 1]} ${r.ym.slice(0, 4)} · due ${formatDate(r.date)}${planStatusTag(r.st)}</span>`;
+                const detail = r.isEvent
+                    ? `Budget ${formatCurrency(r.owed)}${partial ? ` — <b style='color:var(--accent-amber);'>partial: ${formatCurrency(Math.max(0, r.owed - r.amt))} of the budget unplanned</b>` : ' — fully covered'}`
+                    : `Monthly payment ${formatCurrency(r.owed)}${r.b.isPayoff ? ` · balance ${formatCurrency(planBillBalance(r.b))} left` : ''}${partial ? ` — <b style='color:var(--accent-amber);'>partial: ${formatCurrency(Math.max(0, r.owed - r.amt))} of this month's payment unplanned</b>` : ' — fully covered'}`;
+                return `<div class="setting-row" style="align-items:center;">${icon}<div class="setting-info"><h4 style="font-size:14px;">${head}</h4><p>${detail}</p></div><div style="display:flex;gap:8px;align-items:center;"><input type="number" class="form-input" style="width:110px;" min="0" step="0.01" max="${r.owed}" value="${r.amt}" onchange="planSetMonthAlloc(${keyArg},'${r.ym}',this.value)"><button class="btn btn-secondary btn-sm" title="Unplan this month" onclick="planAssign(${keyArg},'${r.ym}',null)"><i class="fas fa-xmark"></i></button></div></div>`;
             }).join('') : '<p style="color:var(--text-muted);font-size:13px;">Nothing on this paycheck yet — assign bills in <b>Plan by month</b> above, or press <b>Auto plan</b>.</p>';
         }
         function planRecordPayments() {
@@ -4516,12 +4559,16 @@
             if (!acc) { showToast('Select a payment account.', 'error'); return; }
             // Record only occurrences due up to the payment's month. Plans made
             // for later months stay on the paycheck, so months-ahead planning
-            // is never wiped out by recording this month's payments.
+            // is never wiped out by recording this month's payments. Bills get
+            // payment records; EVENT budgets are simply taken out of the
+            // paycheck (deducted here, no bill touched).
             const curYm = planYm(date);
-            const entries = planAllocEntries(p).filter(e => e.ym <= curYm).map(e => ({ b: bills.find(x => x.id === e.billId), ym: e.ym, amt: e.amt })).filter(e => e.b && e.amt > 0);
-            const kept = planAllocEntries(p).length - entries.length;
-            if (!entries.length) { showToast(kept ? 'Only later months are planned — nothing to record yet.' : 'Nothing planned to pay yet.', 'error'); return; }
-            const total = entries.reduce((s, e) => s + e.amt, 0);
+            const all = planAllocEntries(p);
+            const entries = all.filter(e => e.eventId === null && e.ym <= curYm).map(e => ({ b: bills.find(x => x.id === e.billId), key: e.key, ym: e.ym, amt: e.amt })).filter(e => e.b && e.amt > 0);
+            const eventEntries = all.filter(e => e.eventId !== null && e.ym <= curYm && e.amt > 0);
+            const kept = all.length - entries.length - eventEntries.length;
+            if (!entries.length && !eventEntries.length) { showToast(kept ? 'Only later months are planned — nothing to record yet.' : 'Nothing planned to pay yet.', 'error'); return; }
+            const total = entries.reduce((s, e) => s + e.amt, 0) + eventEntries.reduce((s, e) => s + e.amt, 0);
             if (acc.balance < total) showToast(`⚠️ Insufficient funds in ${acc.name}.`, 'warning');
             acc.balance -= total;
             let paidOff = 0;
@@ -4530,10 +4577,12 @@
                 e.b.payments.push({ date: date, amount: e.amt, note: 'Paycheck plan', accountId: accId, coversMonth: e.ym });
                 e.b.status = 'paid';
                 if (e.b.isPayoff) { e.b.paidAmount = (e.b.paidAmount || 0) + e.amt; if (Math.max(0, e.b.totalOwed - e.b.paidAmount) <= 0) paidOff++; }
-                planAllocSet(p, e.b.id, e.ym, 0);   // the recorded month leaves the plan
+                planAllocSet(p, e.key, e.ym, 0);   // the recorded month leaves the plan
             });
+            eventEntries.forEach(e => planAllocSet(p, e.key, e.ym, 0));   // the event money came out of this paycheck
             saveData(); renderAll();
-            showToast((paidOff ? `🎉 ${paidOff} fully paid off! ` : '') + `${formatCurrency(total)} paid across ${entries.length} bill(s) from ${acc.name}.${kept ? ` ${kept} later-month plan(s) kept.` : ''}`, 'success');
+            const eventMsg = eventEntries.length ? ` ${formatCurrency(eventEntries.reduce((s, e) => s + e.amt, 0))} set aside for ${eventEntries.length} event(s).` : '';
+            showToast((paidOff ? `🎉 ${paidOff} fully paid off! ` : '') + `${formatCurrency(total)} taken from ${acc.name} — ${formatCurrency(entries.reduce((s, e) => s + e.amt, 0))} across ${entries.length} bill(s).${eventMsg}${kept ? ` ${kept} later-month plan(s) kept.` : ''}`, 'success');
         }
         function renderPlan() { planRenderTabs(); planRenderLists(); }
 
@@ -4625,9 +4674,10 @@
             const t = EVENT_TYPES[e.type] || EVENT_TYPES.other;
             const days = eventDaysUntil(date);
             const when = days === null ? '' : days === 0 ? ' · today' : days === 1 ? ' · tomorrow' : days > 1 ? ` · in ${days} days` : ` · ${-days} day${days === -1 ? '' : 's'} ago`;
+            const funder = planClaimedBy('e' + e.id, planYm(date), null);
             return `<div class="setting-row" style="align-items:center;">`
                 + `<div style="width:40px;height:40px;border-radius:var(--radius-sm);background:${t.color}1f;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas ${t.icon}" style="color:${t.color};"></i></div>`
-                + `<div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(e.title)}${e.person ? ` <span style="color:var(--text-muted);font-weight:400;">· ${bfEscapeHtml(e.person)}</span>` : ''}${e.yearly ? ' <span class="savings-bill-cadence yearly">Yearly</span>' : ''}</h4><p>${formatDate(date)}${when}${e.notes ? ' · ' + bfEscapeHtml(e.notes) : ''}</p></div>`
+                + `<div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(e.title)}${e.person ? ` <span style="color:var(--text-muted);font-weight:400;">· ${bfEscapeHtml(e.person)}</span>` : ''}${e.yearly ? ' <span class="savings-bill-cadence yearly">Yearly</span>' : ''}</h4><p>${formatDate(date)}${when}${e.notes ? ' · ' + bfEscapeHtml(e.notes) : ''}${funder ? ` · from <b>${bfEscapeHtml(planTabLabel(funder))}</b>` : ''}</p></div>`
                 + `<div style="display:flex;gap:8px;align-items:center;flex-shrink:0;"><span style="font-weight:700;color:var(--accent-green);">${e.budget ? formatCurrency(e.budget) : '—'}</span>`
                 + `<button class="btn btn-secondary btn-sm" onclick="openEventModal(${e.id})" title="Edit"><i class="fas fa-pen"></i></button>`
                 + `<button class="btn btn-secondary btn-sm" onclick="deleteEvent(${e.id})" title="Delete"><i class="fas fa-trash"></i></button></div>`
@@ -4657,6 +4707,21 @@
                 : '<p style="color:var(--text-muted);font-size:13px;">No upcoming events — add one with the button above.</p>';
         }
         function renderEvents() { eventRenderNav(); eventRenderMonth(); eventRenderUpcoming(); }
+        // The "Take budget from paycheck" picker: which paycheck funds this
+        // event's NEXT occurrence. Assignments are per (event, month) in the
+        // paycheck plan, so a yearly event can be funded by a different
+        // paycheck each year.
+        function renderEventPlanOptions(selectedPlanId) {
+            const sel = document.getElementById('eventPlanSelect');
+            if (!sel) return;
+            const plans = plansGet().filter(p2 => p2.date).sort((a, b2) => (a.date < b2.date ? -1 : 1));
+            sel.innerHTML = '<option value="">— not set —</option>'
+                + plans.map(p2 => `<option value="${p2.id}"${selectedPlanId && selectedPlanId === p2.id ? ' selected' : ''}>${bfEscapeHtml(planTabLabel(p2))}${p2.amount ? ` · ${formatCurrency(p2.amount)}` : ''}</option>`).join('');
+            const hint = document.getElementById('eventPlanHint');
+            if (hint) hint.textContent = plans.length
+                ? "The event's budget is taken out of this paycheck's planned money — it also shows up in the Paycheck Planner."
+                : 'Add a paycheck in the Paycheck Planner to fund events from one.';
+        }
         function openEventModal(id) {
             if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
             editingEventId = id || null;
@@ -4669,6 +4734,9 @@
             document.getElementById('eventBudget').value = e && e.budget ? e.budget : '';
             document.getElementById('eventYearly').checked = !!(e && e.yearly);
             document.getElementById('eventNotes').value = e ? (e.notes || '') : '';
+            const nextOcc = e ? eventNextDate(e) : '';
+            const owner = (e && nextOcc) ? planClaimedBy('e' + e.id, nextOcc.slice(0, 7), null) : null;
+            renderEventPlanOptions(owner ? owner.id : null);
             eventTypeChanged();
             document.getElementById('eventModal').classList.add('active');
         }
@@ -4695,13 +4763,24 @@
                 notes: document.getElementById('eventNotes').value.trim(),
             };
             const events = eventsGet();
+            let saved = null;
             if (editingEventId) {
                 const e = events.find(x => x.id === editingEventId);
-                if (e) Object.assign(e, data);
+                if (e) { Object.assign(e, data); saved = e; }
                 showToast('Event updated.', 'success');
             } else {
-                events.push(Object.assign({ id: Date.now() }, data));
+                saved = Object.assign({ id: Date.now() }, data);
+                events.push(saved);
                 showToast('Event added.', 'success');
+            }
+            // Apply the paycheck funding choice to the event's next occurrence.
+            const nextOcc = eventNextDate(saved);
+            const targetYm = nextOcc ? nextOcc.slice(0, 7) : '';
+            if (targetYm) {
+                const sel = document.getElementById('eventPlanSelect');
+                const chosen = sel && sel.value ? parseInt(sel.value, 10) : null;
+                const current = planClaimedBy('e' + saved.id, targetYm, null);
+                if ((current ? current.id : null) !== chosen) planAssign('e' + saved.id, targetYm, chosen);
             }
             saveData(); closeEventModal(); renderEvents();
         }
@@ -4711,7 +4790,14 @@
             const e = events.find(x => x.id === id);
             if (e && confirm(`Delete "${e.title}"?`)) {
                 bfState.events = events.filter(x => x.id !== id);
-                saveData(); renderEvents();
+                // Drop every paycheck allocation of the deleted event, in every
+                // month — an orphaned 'e<id>' entry would keep counting toward
+                // a paycheck's planned money forever.
+                plansGet().forEach(pl => {
+                    const months = (pl.allocations || {})['e' + id];
+                    if (months) Object.keys(months).slice().forEach(ym => planAllocSet(pl, 'e' + id, ym, 0));
+                });
+                saveData(); renderEvents(); planRenderTabs(); planRenderLists();
                 showToast('Event deleted.', 'info');
             }
         }
