@@ -107,7 +107,9 @@ class AppPageTests(TestCase):
 
     def test_backup_document_roundtrips_through_state_api(self):
         """A backup file as built by backupData()/restore must survive the
-        clear -> restore cycle through the validated state API."""
+        clear -> restore cycle through the validated state API — including the
+        Event Planner's events, the custom app icon/emoji and the selected
+        paycheck."""
         self.client.force_login(self.user)
         full = {
             'appName': 'House Bills',
@@ -122,6 +124,11 @@ class AppPageTests(TestCase):
             'paycheckPlans': [{'id': 5, 'amount': 2000, 'date': '2026-10-15', 'nextDate': '2026-10-30',
                                'allocations': {'1': 1200}}],
             'customCategories': {'pets': {'label': 'Pets', 'icon': 'fa-paw', 'color': 'pink'}},
+            'events': [{'id': 1770000001234, 'title': 'Christmas', 'type': 'christmas',
+                        'date': '2026-12-25', 'budget': 500, 'yearly': True, 'notes': ''}],
+            'brandIcon': 'data:image/png;base64,AAAA',
+            'brandEmoji': '',
+            'activePaycheckPlanId': 5,
         }
         # Exactly the shape backupData() downloads: versioned wrapper + data doc
         backup = {'bfVersion': 1, 'app': 'BillFlow',
@@ -146,6 +153,10 @@ class AppPageTests(TestCase):
         self.assertEqual(doc['accounts'][0]['balance'], 900)
         self.assertEqual(doc['paycheckPlans'][0]['allocations'], {'1': 1200})
         self.assertEqual(doc['customCategories']['pets']['label'], 'Pets')
+        self.assertEqual(doc['events'][0]['title'], 'Christmas')
+        self.assertEqual(doc['events'][0]['id'], 1770000001234)
+        self.assertEqual(doc['brandIcon'], 'data:image/png;base64,AAAA')
+        self.assertEqual(doc['activePaycheckPlanId'], 5)
 
     def test_api_state_requires_auth(self):
         r = self.client.put('/api/state/', data='{}', content_type='application/json')
