@@ -543,17 +543,20 @@
         // the browser had already painted the default colours, and the page
         // visibly flashed from the default theme to the user's own.
         const themePresets = {
-            default: { primary: '#3b82f6', secondary: '#8b5cf6', darkness: 0 },
-            nature: { primary: '#10b981', secondary: '#059669', darkness: 0 },
-            warm: { primary: '#f59e0b', secondary: '#dc2626', darkness: 0 },
-            violet: { primary: '#8b5cf6', secondary: '#ec4899', darkness: 0 },
-            ocean: { primary: '#06b6d4', secondary: '#3b82f6', darkness: 0 },
-            monochrome: { primary: '#64748b', secondary: '#0f172a', darkness: 20 },
-            sunset: { primary: '#ff7e5f', secondary: '#feb47b', darkness: 0 },
-            sky: { primary: '#4facfe', secondary: '#00f2fe', darkness: 0 },
-            forest: { primary: '#a8e063', secondary: '#56ab2f', darkness: 0 },
-            fire: { primary: '#ee0979', secondary: '#ff6a00', darkness: 0 },
-            lite: { primary: '#2563eb', secondary: '#7c3aed', darkness: 0, isLite: true, background: '#f8fafc' }
+            // Each preset is a tuned whole: accent pair + a background chosen
+            // for it (backgroundFromPreset), so the page reads as one modern
+            // palette instead of saturated accents on the same old navy.
+            default: { primary: '#6366f1', secondary: '#a78bfa', darkness: 0, background: '#0b1020', backgroundFromPreset: true },
+            nature: { primary: '#10b981', secondary: '#2dd4bf', darkness: 0, background: '#071410', backgroundFromPreset: true },
+            warm: { primary: '#f59e0b', secondary: '#fb7185', darkness: 0, background: '#17100b', backgroundFromPreset: true },
+            violet: { primary: '#8b5cf6', secondary: '#ec4899', darkness: 0, background: '#120c1e', backgroundFromPreset: true },
+            ocean: { primary: '#0ea5e9', secondary: '#6366f1', darkness: 0, background: '#071323', backgroundFromPreset: true },
+            monochrome: { primary: '#94a3b8', secondary: '#64748b', darkness: 20, background: '#0c0f14', backgroundFromPreset: true },
+            sunset: { primary: '#fb7185', secondary: '#fbbf24', darkness: 0, background: '#190d13', backgroundFromPreset: true },
+            sky: { primary: '#38bdf8', secondary: '#818cf8', darkness: 0, background: '#081019', backgroundFromPreset: true },
+            forest: { primary: '#4ade80', secondary: '#16a34a', darkness: 0, background: '#081409', backgroundFromPreset: true },
+            fire: { primary: '#f97316', secondary: '#ef4444', darkness: 0, background: '#190a07', backgroundFromPreset: true },
+            lite: { primary: '#4f46e5', secondary: '#0891b2', darkness: 0, isLite: true, background: '#f8fafc' }
         };
 
         function getTheme() {
@@ -562,18 +565,19 @@
                 if (stored) {
                     const parsed = JSON.parse(stored);
                     return {
-                        primary: parsed.primary || '#3b82f6',
-                        secondary: parsed.secondary || '#8b5cf6',
+                        primary: parsed.primary || '#6366f1',
+                        secondary: parsed.secondary || '#a78bfa',
                         darkness: parsed.darkness || 0,
-                        background: parsed.background || '#0a0e1a',
+                        background: parsed.background || '#0b1020',
                         backgroundCustomized: parsed.backgroundCustomized || false,
+                        backgroundFromPreset: parsed.backgroundFromPreset || false,
                         isLite: parsed.isLite || false
                     };
                 }
             } catch (e) {
                 // Blocked storage (private browsing) or corrupt data: defaults.
             }
-            return { primary: '#3b82f6', secondary: '#8b5cf6', darkness: 0, background: '#0a0e1a', isLite: false };
+            return { primary: '#6366f1', secondary: '#a78bfa', darkness: 0, background: '#0b1020', backgroundFromPreset: true, isLite: false };
         }
 
         function saveTheme(theme) {
@@ -609,6 +613,9 @@
         function updateDarkness(value) {
             const theme = getTheme();
             theme.darkness = parseInt(value);
+            // Moving the darkness slider takes manual control of the background:
+            // the preset's tuned background steps aside for the derived one.
+            if (theme.backgroundFromPreset) { theme.backgroundFromPreset = false; theme.backgroundCustomized = false; }
             saveTheme(theme);
             updateThemeCSS(theme);
         }
@@ -619,6 +626,7 @@
             const darkness = theme.darkness || 0;
             const customBackground = theme.background;
             const backgroundCustomized = theme.backgroundCustomized || false;
+            const backgroundFromPreset = theme.backgroundFromPreset || false;
 
             // Calculate darker backgrounds
             const darken = (hex, amount) => {
@@ -645,9 +653,10 @@
             const primaryDark = darken(primary, 30);
             const secondaryDark = darken(secondary, 30);
 
-            // Use custom background if explicitly set by user, otherwise calculate from darkness
+            // Use a preset-tuned or user-customized background when there is
+            // one; otherwise derive the surfaces from the darkness slider.
             let bgPrimary, bgSecondary, bgCard, bgCardHover;
-            if (backgroundCustomized && customBackground) {
+            if ((backgroundCustomized || backgroundFromPreset) && customBackground) {
                 // Use custom background and derive other backgrounds from it
                 bgPrimary = customBackground;
                 bgSecondary = lighten(customBackground, 7);
@@ -739,7 +748,7 @@
         }
 
         function resetTheme() {
-            const defaultTheme = { ...themePresets.default, background: '#0a0e1a' };
+            const defaultTheme = { ...themePresets.default };
             saveTheme(defaultTheme);
             updateThemeCSS(defaultTheme);
             updateThemeUI(defaultTheme);
@@ -1084,22 +1093,36 @@
                                 <button class="btn btn-primary btn-sm" onclick="saveAppName()"><i class="fas fa-save"></i> Save</button>
                             </div>
                         </div>
+                        <div class="setting-row">
+                            <div class="setting-info"><h4>App Icon &amp; Favicon</h4><p>Upload a small image (or type an emoji) for the sidebar logo and the browser-tab icon</p></div>
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                                <div id="brandIconPreview" style="width:40px;height:40px;border-radius:var(--radius-md);background:var(--gradient-hero);display:flex;align-items:center;justify-content:center;color:white;font-size:18px;overflow:hidden;flex-shrink:0;"><i class="fas fa-dollar-sign"></i></div>
+                                <input type="file" id="brandIconFile" accept="image/*" style="display:none;" onchange="brandIconSelected(this)">
+                                <button class="btn btn-secondary btn-sm" onclick="document.getElementById('brandIconFile').click()"><i class="fas fa-upload"></i> Upload</button>
+                                <input type="text" class="form-input" id="brandEmojiInput" placeholder="Emoji e.g. 💸" style="width:120px;" maxlength="4" oninput="brandEmojiChanged(this.value)">
+                                <button class="btn btn-secondary btn-sm" onclick="clearBrandIcon()" title="Back to the default icon"><i class="fas fa-rotate-left"></i> Reset</button>
+                            </div>
+                        </div>
+                        <div class="setting-row">
+                            <div class="setting-info"><h4>Version</h4><p>The build of BillFlow this browser is running</p></div>
+                            <span style="font-size:13px;font-weight:700;color:var(--accent-blue);background:rgba(59,130,246,0.12);padding:4px 12px;border-radius:6px;">v{{ app_version }}</span>
+                        </div>
                     </div>
                     <div class="settings-section"><h3 class="settings-section-title">Theme & Colors</h3>
                         <div class="setting-row">
                             <div class="setting-info"><h4>Theme Preset</h4><p>Choose a color theme for your app</p></div>
                             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#3b82f6,#8b5cf6);color:white;border:none;" onclick="applyTheme('default')">Default</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#10b981,#059669);color:white;border:none;" onclick="applyTheme('nature')">Nature</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#f59e0b,#dc2626);color:white;border:none;" onclick="applyTheme('warm')">Warm</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#6366f1,#a78bfa);color:white;border:none;" onclick="applyTheme('default')">Default</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#10b981,#2dd4bf);color:white;border:none;" onclick="applyTheme('nature')">Nature</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#f59e0b,#fb7185);color:white;border:none;" onclick="applyTheme('warm')">Warm</button>
                                 <button class="btn btn-sm" style="background:linear-gradient(135deg,#8b5cf6,#ec4899);color:white;border:none;" onclick="applyTheme('violet')">Violet</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#06b6d4,#3b82f6);color:white;border:none;" onclick="applyTheme('ocean')">Ocean</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#64748b,#0f172a);color:white;border:none;" onclick="applyTheme('monochrome')">Mono</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#ff7e5f,#feb47b);color:white;border:none;" onclick="applyTheme('sunset')">Sunset</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#4facfe,#00f2fe);color:white;border:none;" onclick="applyTheme('sky')">Sky</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#a8e063,#56ab2f);color:white;border:none;" onclick="applyTheme('forest')">Forest</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#ee0979,#ff6a00);color:white;border:none;" onclick="applyTheme('fire')">Fire</button>
-                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#f1f5f9,#e2e8f0);color:#1e293b;border:1px solid #cbd5e1;" onclick="applyTheme('lite')">☀️ Lite</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#0ea5e9,#6366f1);color:white;border:none;" onclick="applyTheme('ocean')">Ocean</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#94a3b8,#475569);color:white;border:none;" onclick="applyTheme('monochrome')">Mono</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#fb7185,#fbbf24);color:white;border:none;" onclick="applyTheme('sunset')">Sunset</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#38bdf8,#818cf8);color:white;border:none;" onclick="applyTheme('sky')">Sky</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#4ade80,#16a34a);color:white;border:none;" onclick="applyTheme('forest')">Forest</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#f97316,#ef4444);color:white;border:none;" onclick="applyTheme('fire')">Fire</button>
+                                <button class="btn btn-sm" style="background:linear-gradient(135deg,#e0e7ff,#c7d2fe);color:#1e1b4b;border:1px solid #a5b4fc;" onclick="applyTheme('lite')">☀️ Lite</button>
                             </div>
                         </div>
                         <div class="setting-row">
@@ -1282,8 +1305,9 @@
                 <div class="form-group"><label class="form-label">Pay From Account</label><select class="form-select" id="paymentAccount" onchange="updateAccountHint('paymentAccount','accountBalanceHint')"><option value="">Select account...</option></select><p class="form-hint" id="accountBalanceHint">Balance: $0.00</p></div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Payment Amount ($)</label><input type="number" class="form-input" id="paymentAmount" placeholder="0.00" step="0.01" min="0"></div>
-                    <div class="form-group"><label class="form-label">Payment Date</label><input type="date" class="form-input" id="paymentDate"></div>
+                    <div class="form-group"><label class="form-label">Payment Date</label><input type="date" class="form-input" id="paymentDate" oninput="updatePaymentCoversHint()"></div>
                 </div>
+                <p class="form-hint" id="paymentCoversHint" style="margin:-6px 0 12px;"></p>
                 <div class="form-group"><label class="form-label">Note (optional)</label><input type="text" class="form-input" id="paymentNote" placeholder="e.g., Extra payment"></div>
                 <div id="paymentHistoryWrap" style="display:none;"><label class="form-label">Recent Payments</label><div class="payment-history" id="paymentHistoryList"></div></div>
             </div>
@@ -1409,7 +1433,7 @@
                 </div>
                 <div id="tagExistPanel" style="display:none;">
                     <div class="form-group"><label class="form-label">Search bills</label><input type="search" class="form-input" id="tagExistSearch" placeholder="🔍 Filter by name, amount or due date…" oninput="tagExistSearchChanged(this.value)"></div>
-                    <div class="form-group"><label class="form-label">Choose bill</label><select class="form-select" id="tagExistSelect"></select></div>
+                    <div class="form-group"><label class="form-label">Choose bill</label><select class="form-select" id="tagExistSelect" onchange="updateTagCoversHint()"></select></div>
                     <p style="font-size:12px;color:var(--text-muted);" id="tagExistHint">This transaction will be recorded as a payment on that bill.</p>
                 </div>
                 <p style="font-size:12px;color:var(--text-muted);">Match signature: <b id="tagBillMatchKey"></b> — future bank imports with the same description will automatically be recorded against this bill.</p>
@@ -1815,6 +1839,77 @@
         function setAppName(name) { ensureState(); bfState.appName = name; document.getElementById('sidebarAppName').textContent = name; document.getElementById('appTitleTag').textContent = name + ' — Smart Bill Tracker'; }
         function saveAppName() { const name = document.getElementById('appNameInput').value.trim(); if (!name) { showToast('Please enter an app name.', 'error'); return; } setAppName(name); saveData(); showToast(`App renamed to "${name}"!`, 'success'); }
 
+        // ============ APP ICON & FAVICON (branding) ============
+        // A custom icon (uploaded image shrunk to a 128px PNG data-URL, or an
+        // emoji/text) replaces the dollar sign in the sidebar logo AND the
+        // browser-tab favicon. Stored in bfState, so it follows the account to
+        // every device; the static favicon.svg stays as the fallback.
+        function bfShrinkImage(file, cb) {
+            const reader = new FileReader();
+            reader.onload = e => {
+                const img = new Image();
+                img.onload = () => {
+                    const c = document.createElement('canvas');
+                    c.width = c.height = 128;
+                    const ctx = c.getContext('2d');
+                    ctx.drawImage(img, 0, 0, 128, 128);
+                    cb(c.toDataURL('image/png'));
+                };
+                img.onerror = () => showToast('That file is not a readable image.', 'error');
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+        function applyBrand() {
+            const icon = (bfState && bfState.brandIcon) || '';
+            const emoji = (bfState && bfState.brandEmoji) || '';
+            const logo = document.querySelector('#sidebar .logo-icon');
+            if (logo) {
+                if (icon) logo.innerHTML = `<img src="${icon}" alt="logo" style="width:100%;height:100%;object-fit:cover;border-radius:inherit;">`;
+                else if (emoji) logo.innerHTML = `<span style="font-size:20px;line-height:1;">${bfEscapeHtml(emoji)}</span>`;
+                else logo.innerHTML = '<i class="fas fa-dollar-sign"></i>';
+            }
+            let link = document.getElementById('brandFavicon');
+            if (icon) {
+                if (!link) { link = document.createElement('link'); link.id = 'brandFavicon'; link.rel = 'icon'; document.head.appendChild(link); }
+                link.type = 'image/png';
+                link.href = icon;
+            } else if (link) link.remove();
+            const prev = document.getElementById('brandIconPreview');
+            if (prev) prev.innerHTML = icon ? `<img src="${icon}" alt="logo" style="width:100%;height:100%;object-fit:cover;">` : (emoji ? bfEscapeHtml(emoji) : '<i class="fas fa-dollar-sign"></i>');
+            const inp = document.getElementById('brandEmojiInput');
+            if (inp && document.activeElement !== inp) inp.value = emoji;
+        }
+        function brandIconSelected(inp) {
+            if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
+            const file = inp.files && inp.files[0];
+            inp.value = '';
+            if (!file) return;
+            if (!/^image\//.test(file.type)) { showToast('Choose an image file.', 'error'); return; }
+            bfShrinkImage(file, dataUrl => {
+                ensureState();
+                bfState.brandIcon = dataUrl;
+                bfState.brandEmoji = '';
+                saveData(); applyBrand();
+                showToast('App icon and favicon updated.', 'success');
+            });
+        }
+        function brandEmojiChanged(v) {
+            if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
+            ensureState();
+            bfState.brandEmoji = String(v || '').trim();
+            if (bfState.brandEmoji) bfState.brandIcon = '';
+            saveData(); applyBrand();
+        }
+        function clearBrandIcon() {
+            if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
+            ensureState();
+            bfState.brandIcon = '';
+            bfState.brandEmoji = '';
+            saveData(); applyBrand();
+            showToast('Back to the default icon.', 'info');
+        }
+
         function getBudgets() {
             return (bfState && bfState.budgets && Object.keys(bfState.budgets).length) ? bfState.budgets : { ...BF_DEFAULT_BUDGETS };
         }
@@ -1871,7 +1966,7 @@
         function renderAll() {
             renderDashboardBills(); renderAllBills(); renderTimeline(); renderBarChart(); renderDonutChart();
             renderCalendar(); renderBudget(); renderForecast(); renderAccounts(); renderSavingsCalc(); renderDebts(); renderPlan();
-            updateStats(); updateBadge(); updateBulkBar(); initMonthNavigator();
+            updateStats(); updateBadge(); updateBulkBar(); initMonthNavigator(); applyBrand();
         }
 
         // The dashboard cards are all about the CURRENT calendar month, and use
@@ -2088,14 +2183,66 @@
             return billTitle(a).localeCompare(billTitle(b));
         }
 
+        // Which month does a payment actually COVER? New records carry an
+        // explicit coversMonth (bfPaymentTargetMonth); older records fall back
+        // to the payment's own date, which is what the app used to assume.
+        function bfPaymentCoversMonth(p, y, m) {
+            if (!p) return false;
+            const ym = y + '-' + String(m + 1).padStart(2, '0');
+            if (p.coversMonth) return p.coversMonth === ym;
+            if (!p.date) return false;
+            const d = new Date(p.date + 'T00:00:00');
+            return !isNaN(d.getTime()) && d.getFullYear() === y && d.getMonth() === m;
+        }
+        // Which occurrence should a payment dated `payDate` be applied to?
+        // THE UNPAID ONE FIRST: among the three occurrence-months around the
+        // payment date (previous, its own, next), the OLDEST month without a
+        // covering payment wins. So a payment made next month for a bill that
+        // was missed this month settles the MISSED occurrence — and does NOT
+        // also mark the current month paid. One payment, one occurrence.
+        // When everything in the window is already covered (an extra payment)
+        // it falls back to the payment's own month. One-off bills have a
+        // single occurrence: their due date.
+        function bfPaymentTargetMonth(b, payDate) {
+            const pd = payDate ? new Date(payDate + 'T00:00:00') : new Date();
+            if (isNaN(pd.getTime())) return '';
+            const ymOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            if (!b.recurring || !b.dueDate) {
+                const od = b.dueDate ? new Date(b.dueDate + 'T00:00:00') : null;
+                return (od && !isNaN(od.getTime())) ? ymOf(od) : ymOf(pd);
+            }
+            const covered = new Set((b.payments || []).map(p => {
+                if (p.coversMonth) return p.coversMonth;
+                const d = new Date((p.date || '') + 'T00:00:00');
+                return isNaN(d.getTime()) ? null : ymOf(d);
+            }).filter(Boolean));
+            const window = [];
+            [-1, 0, 1].forEach(off => {
+                const ref = new Date(pd.getFullYear(), pd.getMonth() + off, 1);
+                if (bfBillDueInMonth(b, ref.getFullYear(), ref.getMonth())) window.push(ymOf(ref));
+            });
+            const unpaid = window.filter(k => !covered.has(k));
+            return unpaid.length ? unpaid[0] : ymOf(pd);
+        }
+        // " · covers November 2026" for a payment whose coverage month differs
+        // from its own date — shown in payment histories so catch-up payments
+        // are self-explanatory.
+        function bfPaymentCoversNote(p) {
+            if (!p || !p.coversMonth || p.coversMonth === String(p.date || '').slice(0, 7)) return '';
+            const d = new Date(p.coversMonth + '-01T00:00:00');
+            return isNaN(d.getTime()) ? '' : ` · covers ${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+        }
         // Effective status of a bill's occurrence in a given month. Recurring
         // bills repeat monthly (or yearly, in their own month) but their status
         // is stored per bill, so without this a bill paid in October would
         // still read "paid" in November.
-        // A month counts as paid when a payment was recorded during it; future
+        // A month counts as paid when a payment COVERS it — attributed when the
+        // payment was recorded (bfPaymentTargetMonth), so catching up a missed
+        // month marks that month paid while the current one stays open. Future
         // months with no payment yet read as "scheduled".
         function billMonthStatus(b, y, m) {
             const now = new Date();
+            if ((b.payments || []).some(p => bfPaymentCoversMonth(p, y, m))) return 'paid';
             if (!b.recurring) {
                 // A one-off bill dated in a future month has no payment yet but
                 // will need to be paid — show "scheduled", not "pending".
@@ -2107,12 +2254,6 @@
                 const od = new Date(b.dueDate + 'T00:00:00');
                 if (!isNaN(od.getTime()) && od.getMonth() !== m) return 'paid';
             }
-            const paidHere = (b.payments || []).some(p => {
-                if (!p || !p.date) return false;
-                const d = new Date(p.date + 'T00:00:00');
-                return !isNaN(d.getTime()) && d.getFullYear() === y && d.getMonth() === m;
-            });
-            if (paidHere) return 'paid';
             if (y === now.getFullYear() && m === now.getMonth()) {
                 // This month's occurrence is due: pending before the due day,
                 // overdue after it (the stored status only reflects the last
@@ -2121,20 +2262,38 @@
                 return now > new Date(y, m, dueDay, 23, 59, 59) ? 'overdue' : 'pending';
             }
             if (y > now.getFullYear() || (y === now.getFullYear() && m > now.getMonth())) return 'scheduled';
-            return 'paid'; // past months without a recorded payment are assumed handled
+            // Past month with no covering payment. Months before the bill's
+            // first recorded payment are pre-history — assume they were handled
+            // outside the app. But once the app HAS payments, a later uncovered
+            // month is real arrears: it reads overdue instead of silently paid.
+            let first = null;
+            (b.payments || []).forEach(p => {
+                const k = p.coversMonth || (p.date ? String(p.date).slice(0, 7) : '');
+                if (k && (first === null || k < first)) first = k;
+            });
+            return (first !== null && first < y + '-' + String(m + 1).padStart(2, '0')) ? 'overdue' : 'paid';
         }
 
         // Status shown outside a month view (dashboard rows, category lists):
         // a bill that is not paid yet but is not due yet reads "scheduled" — it
         // still has to be paid, it just has no payment date yet. Past-due bills
         // keep whatever status they were saved with.
+        // For RECURRING bills the answer comes from the occurrence ledger: the
+        // first occurrence without a covering payment. After catching up a
+        // missed month the bill reads pending/overdue again for the NEXT
+        // occurrence instead of staying stuck on "paid", and genuine arrears
+        // (a skipped month with later payments on record) read overdue.
         function billNowStatus(b) {
-            if (!b || b.status === 'paid') return b.status;
-            const d = b.dueDate ? new Date(b.dueDate + 'T00:00:00') : null;
-            if (!d || isNaN(d.getTime())) return b.status;
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-            return d > today ? 'scheduled' : b.status;
+            if (!b) return 'pending';
+            if (!b.recurring || !b.dueDate) {
+                if (b.status === 'paid') return 'paid';
+                const d = b.dueDate ? new Date(b.dueDate + 'T00:00:00') : null;
+                if (!d || isNaN(d.getTime())) return b.status;
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                return d > today ? 'scheduled' : b.status;
+            }
+            return planOccurrence(b).st;
         }
 
         // The occurrence of a bill the current planning cycle cares about:
@@ -2147,7 +2306,17 @@
             if (isNaN(orig.getTime())) return { date: b.dueDate, st: billNowStatus(b) };
             const day = orig.getDate();
             const yearly = !!b.yearly;
-            let d = new Date(orig.getFullYear(), orig.getMonth(), Math.min(day, new Date(orig.getFullYear(), orig.getMonth() + 1, 0).getDate()));
+            // Walk starts at the bill's first occurrence — but never more than
+            // ~2 years back. Older occurrences are pre-history (assumed handled
+            // outside the app), and the 24-step cap below must be able to reach
+            // the present for long-lived bills, which it could not before.
+            const now = new Date();
+            let sy = orig.getFullYear(), sm = orig.getMonth();
+            if (!yearly && new Date(sy, sm, 1) < new Date(now.getFullYear(), now.getMonth() - 22, 1)) {
+                sy = now.getFullYear();
+                sm = now.getMonth() - 22;
+            }
+            let d = new Date(sy, sm, Math.min(day, new Date(sy, sm + 1, 0).getDate()));
             for (let i = 0; i < 24; i++) {
                 const st = billMonthStatus(b, d.getFullYear(), d.getMonth());
                 if (st !== 'paid') return { date: bfIsoDate(d), st: st };
@@ -3050,9 +3219,25 @@
                 document.getElementById('accountBalanceHint').textContent='Balance: $0.00';
             }
             const hw=document.getElementById('paymentHistoryWrap'),hl=document.getElementById('paymentHistoryList');
-            if(bill.payments?.length){hw.style.display='block';hl.innerHTML=bill.payments.slice().reverse().map(p=>{const acc=accounts.find(a=>a.id===p.accountId);return `<div class="payment-entry"><span class="payment-date">${formatDate(p.date)}${p.note?` · ${p.note}`:''}${acc?` · ${acc.name}`:''}</span><span class="payment-amount">-${formatCurrency(p.amount)}</span></div>`;}).join('');}
+            if(bill.payments?.length){hw.style.display='block';hl.innerHTML=bill.payments.slice().reverse().map(p=>{const acc=accounts.find(a=>a.id===p.accountId);return `<div class="payment-entry"><span class="payment-date">${formatDate(p.date)}${p.note?` · ${p.note}`:''}${acc?` · ${acc.name}`:''}${bfPaymentCoversNote(p)}</span><span class="payment-amount">-${formatCurrency(p.amount)}</span></div>`;}).join('');}
             else hw.style.display='none';
+            updatePaymentCoversHint();
             document.getElementById('paymentModal').classList.add('active');
+        }
+        // Live hint in the payment modal: which occurrence this payment will
+        // cover. A payment dated after a missed month settles the MISSED
+        // occurrence first (bfPaymentTargetMonth) — the hint says so.
+        function updatePaymentCoversHint() {
+            const el=document.getElementById('paymentCoversHint');if(!el)return;
+            const bill=bills.find(b=>b.id===paymentBillId);if(!bill){el.textContent='';return;}
+            const date=document.getElementById('paymentDate').value;
+            const target=bfPaymentTargetMonth(bill,date);if(!target){el.textContent='';return;}
+            const d=new Date(target+'-01T00:00:00');
+            const label=isNaN(d.getTime())?target:`${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+            const own=(date||'').slice(0,7);
+            el.innerHTML=target!==own
+                ?`<i class="fas fa-clock-rotate-left" style="color:var(--accent-blue);"></i> This payment covers <b>${label}</b> — the unpaid occurrence. The current month stays open until it is paid too.`
+                :`<i class="fas fa-calendar-check" style="color:var(--text-muted);"></i> This payment covers <b>${label}</b>.`;
         }
         function closePaymentModal() { document.getElementById('paymentModal').classList.remove('active');paymentBillId=null; }
         function recordPayment() {
@@ -3062,7 +3247,7 @@
             if(!bill||!amount||amount<=0||!date){showToast('Enter valid amount & date.','error');return;}
             if(!acc){showToast('Select a payment account.','error');return;}
             if(acc.balance<amount) showToast(`⚠️ Insufficient funds in ${acc.name}. Proceeding anyway.`,'warning');
-            acc.balance-=amount;bill.payments=bill.payments||[];bill.payments.push({date,amount,note,accountId:accId});
+            acc.balance-=amount;bill.payments=bill.payments||[];bill.payments.push({date,amount,note,accountId:accId,coversMonth:bfPaymentTargetMonth(bill,date)});
             bill.status='paid';
             if(bill.isPayoff){
                 bill.paidAmount=(bill.paidAmount||0)+amount;
@@ -3137,7 +3322,7 @@
             acc.balance-=total;let paidOff=0;
             sel.forEach(b=>{
                 const inp=document.getElementById(`bulk-amount-${b.id}`);const amt=inp?parseFloat(inp.value)||0:0;if(amt<=0)return;
-                b.payments=b.payments||[];b.payments.push({date,amount:amt,note:note||'Bulk payment',accountId:accId});
+                b.payments=b.payments||[];b.payments.push({date,amount:amt,note:note||'Bulk payment',accountId:accId,coversMonth:bfPaymentTargetMonth(b,date)});
                 b.status='paid';
                 if(b.isPayoff){b.paidAmount=(b.paidAmount||0)+amt;if(Math.max(0,b.totalOwed-b.paidAmount)<=0)paidOff++;}
             });
@@ -3688,7 +3873,7 @@
                 ? `${payments.length} payment${payments.length === 1 ? '' : 's'} · <b>${formatCurrency(totalPaid)}</b> total · ${formatDate(payments[payments.length - 1].date)} → ${formatDate(payments[0].date)} · avg ${formatCurrency(totalPaid / payments.length)}`
                 : 'No payments recorded yet.';
             const history = payments.length ? payments.map(p => { const pIdx = allPays.indexOf(p); return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;background:var(--bg-input);border-radius:var(--radius-sm);margin-bottom:6px;">
-                    <div style="min-width:0;"><div style="font-size:13px;font-weight:600;">${formatDate(p.date)}</div><div style="font-size:11px;color:var(--text-muted);">${bfEscapeHtml(accName(p.accountId))}${p.note ? ' · ' + bfEscapeHtml(p.note) : ''}</div></div>
+                    <div style="min-width:0;"><div style="font-size:13px;font-weight:600;">${formatDate(p.date)}</div><div style="font-size:11px;color:var(--text-muted);">${bfEscapeHtml(accName(p.accountId))}${p.note ? ' · ' + bfEscapeHtml(p.note) : ''}${bfEscapeHtml(bfPaymentCoversNote(p))}</div></div>
                     <div style="font-weight:700;white-space:nowrap;">${formatCurrency(p.amount)}</div>
                     <div style="display:flex;gap:6px;flex-shrink:0;">
                         <button class="btn btn-secondary btn-sm" onclick="relinkBillPayment(${b.id}, ${pIdx})" title="Relink — move this payment to a different bill"><i class="fas fa-tag"></i></button>
@@ -4295,7 +4480,7 @@
             let paidOff = 0;
             entries.forEach(e => {
                 e.b.payments = e.b.payments || [];
-                e.b.payments.push({ date: date, amount: e.amt, note: 'Paycheck plan', accountId: accId });
+                e.b.payments.push({ date: date, amount: e.amt, note: 'Paycheck plan', accountId: accId, coversMonth: e.ym });
                 e.b.status = 'paid';
                 if (e.b.isPayoff) { e.b.paidAmount = (e.b.paidAmount || 0) + e.amt; if (Math.max(0, e.b.totalOwed - e.b.paidAmount) <= 0) paidOff++; }
                 planAllocSet(p, e.b.id, e.ym, 0);   // the recorded month leaves the plan
@@ -4895,7 +5080,10 @@
         }
         function recordTaggedPayment(bill, r, acc) {
             bill.payments = bill.payments || [];
-            const p = { date: r.date, amount: r.amount, note: r.note || 'Bank transaction', accountId: acc.id };
+            // The payment covers the bill's UNPAID occurrence around the bank
+            // row's date (bfPaymentTargetMonth) — a catch-up payment made next
+            // month settles the missed month and leaves the current one open.
+            const p = { date: r.date, amount: r.amount, note: r.note || 'Bank transaction', accountId: acc.id, coversMonth: bfPaymentTargetMonth(bill, r.date) };
             bill.payments.push(p);
             bill.status = 'paid';
             if (bill.isPayoff) bill.paidAmount = (bill.paidAmount || 0) + r.amount;
@@ -4945,6 +5133,26 @@
                 ? 'No bills yet — use "Create new bill" instead.'
                 : (q ? `${list.length} bill${list.length === 1 ? '' : 's'} match "${tagExistFilter.trim()}".`
                      : 'This transaction will be recorded as a payment on that bill.');
+            updateTagCoversHint();
+        }
+        // Live coverage note in the tag dialog: the payment will be applied to
+        // the selected bill's UNPAID occurrence around the transaction date —
+        // so a catch-up payment for a missed month settles THAT month, and the
+        // current month stays open.
+        function updateTagCoversHint() {
+            const hint = document.getElementById('tagExistHint');
+            if (!hint) return;
+            const sel = document.getElementById('tagExistSelect');
+            const bill = sel ? bills.find(b => String(b.id) === String(sel.value)) : null;
+            if (!bill) return;
+            const r = (currentActivityRows || [])[tagRowIndex];
+            if (!r) return;
+            const target = bfPaymentTargetMonth(bill, r.date);
+            if (!target) return;
+            const d = new Date(target + '-01T00:00:00');
+            const label = isNaN(d.getTime()) ? target : `${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+            const own = String(r.date || '').slice(0, 7);
+            hint.innerHTML = bfEscapeHtml(hint.textContent) + ` <span style="color:var(--accent-blue);">It will cover <b>${bfEscapeHtml(label)}</b>${target !== own ? ' — the unpaid occurrence' : ''}.</span>`;
         }
         function tagExistSearchChanged(v) { tagExistFilter = v || ''; renderTagExistOptions(); }
         function openTagBillModal(idx) {
@@ -5141,8 +5349,10 @@
 
         function renderReportOverview() {
             const totalSpent = bills.reduce((s, b) => s + b.amount, 0);
-            const paidCount = bills.filter(b => b.status === 'paid').length;
-            const pendingCount = bills.filter(b => b.status !== 'paid').length;
+            // Cycle-aware paid/pending: a recurring bill whose last recorded
+            // payment covered an earlier occurrence is not "paid" now.
+            const paidCount = bills.filter(b => billNowStatus(b) === 'paid').length;
+            const pendingCount = bills.filter(b => billNowStatus(b) !== 'paid').length;
             const avgBill = bills.length > 0 ? totalSpent / bills.length : 0;
 
             document.getElementById('reportTotalSpent').textContent = formatCurrency(totalSpent);

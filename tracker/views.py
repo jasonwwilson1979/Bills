@@ -16,6 +16,10 @@ from .models import ChatConversation, ChatMessage, ChatParticipant, ChatRead, Me
 
 MAX_STATE_BYTES = 5 * 1024 * 1024  # 5 MB is plenty for thousands of bills
 
+# Shown in Settings → App Customization so you can always tell which build of
+# the app a browser is running (bump when features change).
+BILLFLOW_VERSION = '2.0.0'
+
 
 def _user_data(user):
     return UserData.objects.filter(user=user).first()
@@ -78,6 +82,7 @@ def home(request):
         'display_name': display,
         'user_initial': (display[:1] or 'U').upper(),
         'google_ready': _google_ready(),
+        'app_version': BILLFLOW_VERSION,
     })
 
 

@@ -713,6 +713,64 @@ class TemplateScriptTests(TestCase):
         # Legacy flat allocations are migrated into the plan's own month.
         self.assertIn('allocs[bid] = v > 0 ? { [fallbackYm]: Math.round(v * 100) / 100 } : {};', html)
 
+    def test_payment_applies_to_unpaid_occurrence_first(self):
+        """Payments record which occurrence they COVER (coversMonth), chosen at
+        record time as the OLDEST unpaid occurrence around the payment date —
+        so a payment made next month for a missed bill settles the MISSED month
+        and never marks the current month paid too. Month status reads from
+        that ledger, months before a bill's first recorded payment stay
+        assumed-handled, later uncovered months read as real arrears
+        (overdue), and the dashboard status follows the open occurrence."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('THE UNPAID ONE FIRST',
+                       'function bfPaymentTargetMonth(', 'function bfPaymentCoversMonth(',
+                       'function bfPaymentCoversNote(', 'function updatePaymentCoversHint(',
+                       'function updateTagCoversHint(',
+                       'coversMonth:bfPaymentTargetMonth(bill,date)',
+                       'coversMonth:bfPaymentTargetMonth(b,date)',
+                       'coversMonth: bfPaymentTargetMonth(bill, r.date)',
+                       'coversMonth: e.ym',
+                       "if ((b.payments || []).some(p => bfPaymentCoversMonth(p, y, m))) return 'paid';",
+                       'return planOccurrence(b).st;',
+                       'bfEscapeHtml(bfPaymentCoversNote(p))',
+                       "${bfPaymentCoversNote(p)}"):
+            self.assertIn(needle, html)
+        # Pre-history boundary: months before the first recorded payment are
+        # assumed handled; a later uncovered month is real arrears.
+        self.assertIn("(first !== null && first < y + '-' + String(m + 1).padStart(2, '0')) ? 'overdue' : 'paid'", html)
+        # The planOccurrence walk can reach the present for long-lived bills.
+        self.assertIn("new Date(now.getFullYear(), now.getMonth() - 22, 1)", html)
+
+    def test_settings_shows_version_brand_and_modern_themes(self):
+        """Settings shows the running app version (injected by the server),
+        offers an uploadable app icon / emoji that replaces the sidebar logo
+        AND the browser-tab favicon, and the theme presets ship modern tuned
+        palettes with a per-preset background."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('v{{ app_version }}', 'id="brandIconPreview"', 'id="brandIconFile"',
+                       'id="brandEmojiInput"', 'function bfShrinkImage(', 'function applyBrand(',
+                       'function brandIconSelected(', 'function brandEmojiChanged(',
+                       'function clearBrandIcon(', "link.rel = 'icon'",
+                       'backgroundFromPreset', "primary: '#6366f1'",
+                       "onclick=\"applyTheme('default')\""):
+            self.assertIn(needle, html)
+        # The default dollar logo and static favicon stay as the fallback.
+        self.assertIn('fa-dollar-sign', html)
+        self.assertIn('favicon.svg', html)
+        views_path = os.path.join(str(settings.BASE_DIR), 'tracker', 'views.py')
+        with open(views_path, encoding='utf-8') as fh:
+            views = fh.read()
+        self.assertIn('BILLFLOW_VERSION = ', views)
+        self.assertIn("'app_version': BILLFLOW_VERSION", views)
+
     def test_all_bills_cadence_filter_and_yearly_view_exist(self):
         """All Bills gains a cadence filter (All types / Monthly / Yearly /
         One-off) next to the status tabs. The Yearly tab is the month-

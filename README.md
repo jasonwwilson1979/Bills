@@ -164,6 +164,28 @@ Notes:
   instead of a misleading `/mo`. Select-all applies to the **visible**
   (filtered) list, and all savings totals count a yearly bill as one twelfth
   per month, so the yearly-savings number stays honest.
+- **Payments apply to the unpaid occurrence first.** Every payment records
+  which month's occurrence it covers, chosen at record time as the **oldest
+  unpaid occurrence** around the payment date — so if you miss a month and pay
+  it the next month, the payment settles the **missed** month and the current
+  month stays open until it is paid too (one payment, one occurrence). The
+  payment dialog, the "Tag as bill" picker and every payment history show the
+  covered month ("covers November 2026"), the dashboard/list status follows
+  the still-open occurrence, and past months that were skipped while later
+  payments exist read as real arrears (overdue) instead of being silently
+  assumed paid. Months before a bill's first recorded payment remain
+  assumed-handled, so old history is never flooded red.
+- **Version + branding in Settings.** App Customization shows the running
+  **version** (injected by the server) and an **App icon & favicon** control:
+  upload an image (auto-shrunk to a 128px PNG) or type an emoji to replace the
+  dollar sign in the sidebar logo **and** the browser-tab icon. It is stored
+  with your account so it follows you across devices; the classic dollar icon
+  and the static favicon stay as the fallback.
+- **Modern theme palettes.** Every theme preset is now a tuned whole — a fresh
+  accent pair plus its **own background** (indigo-on-ink for Default, teal for
+  Nature, rose for Warm, slate for Mono, …) instead of saturated accents on
+  the same navy. Moving the darkness slider takes manual control of the
+  background again.
 
 ## Deploying to an Ubuntu server
 
