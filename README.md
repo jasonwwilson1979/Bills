@@ -203,6 +203,18 @@ Notes:
   payments ("… and $120.00 set aside for 1 event(s)"), without touching any
   bill. Assignments are per (event, month), so a yearly event can ride a
   different paycheck each year.
+- **Search while planning.** The Paycheck Planner's month view has a search
+  box (same "search anything" matcher): find a bill or event by name, person,
+  type ("christmas"), amount, date or note while assigning paychecks. The
+  search narrows what you see — the summary shows "showing X of Y item(s)" —
+  while Auto-plan month and the paycheck totals keep working on the whole
+  month, so a filter can never silently skip items from the plan.
+- **The planners never show stale data.** Switching to the Paycheck Planner
+  or the Event Planner re-renders them (like Reports), and adding/deleting an
+  event refreshes every surface at once — no more "I added it but don't see
+  it" until a refresh. All state keys (events, branding, the selected
+  paycheck) are sent on every save, and `Date.now()` ids of paychecks and
+  events survive the round-trip, so assignments keep working after reloads.
 - **Reports render the moment you open them.** Switching to Reports (or
   changing any data) refreshes the active report view — no more zeros until a
   refresh — and the Overview trend chart now shows real billed totals for the

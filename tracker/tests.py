@@ -493,6 +493,18 @@ class PaycheckPlanTests(TestCase):
         self.assertEqual(plans[0]['allocations'], {'1': 150.0})
         self.assertEqual(plans[1]['date'], '2026-10-30')
 
+    def test_paycheck_plans_keep_date_now_ids(self):
+        """Plans created in the app carry Date.now() ids (~1.7e12); the old
+        2**31 server cap silently stripped them on every save, so after a
+        reload paychecks had no id and assigning bills or events to one
+        quietly failed. Big ids now survive the round-trip.""" 
+        doc = {'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
+               'paycheckPlans': [{'id': 1770000000000, 'amount': 900, 'date': '2026-11-30', 'allocations': {}}]}
+        r = self._put(doc)
+        self.assertEqual(r.status_code, 200)
+        g = self.client.get('/api/state/')
+        self.assertEqual(g.json()['data']['paycheckPlans'][0]['id'], 1770000000000)
+
     def test_old_single_plan_migrates_into_list(self):
         doc = {'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
                'paycheckPlan': {'amount': 500, 'date': '2026-10-01', 'allocations': {}}}
@@ -530,10 +542,11 @@ class PaycheckPlanTests(TestCase):
                'events': [
                    {'id': 5, 'title': "Mom's Birthday", 'person': 'Mom', 'type': 'birthday',
                     'date': '1970-03-14', 'budget': 120.5, 'yearly': True, 'notes': 'gift ideas'},
-                   {'title': 'Hawaii trip', 'type': 'trip', 'date': '2027-06-01', 'budget': 2000},
+                   {'id': 1770000001234, 'title': 'Hawaii trip', 'type': 'trip', 'date': '2027-06-01', 'budget': 2000},
                    {'title': 'Christmas', 'type': 'christmas', 'date': '2026-12-25', 'budget': 500, 'yearly': True},
                ],
-               'brandIcon': 'data:image/png;base64,AAAA', 'brandEmoji': ''}
+               'brandIcon': 'data:image/png;base64,AAAA', 'brandEmoji': '',
+               'activePaycheckPlanId': 1770000000000}
         r = self._put(doc)
         self.assertEqual(r.status_code, 200)
         g = self.client.get('/api/state/')
@@ -543,14 +556,17 @@ class PaycheckPlanTests(TestCase):
         self.assertEqual(data['events'][0]['type'], 'birthday')
         self.assertEqual(data['events'][0]['budget'], 120.5)
         self.assertEqual(data['events'][1]['yearly'], False)
+        self.assertEqual(data['events'][1]['id'], 1770000001234)
         self.assertEqual(data['events'][2]['type'], 'christmas')
         self.assertEqual(data['brandIcon'], 'data:image/png;base64,AAAA')
+        self.assertEqual(data['activePaycheckPlanId'], 1770000000000)
         # Omitted keys survive; bad payloads are rejected.
         r = self._put({'appName': 'B2', 'budgets': {}, 'bills': [], 'accounts': []})
         self.assertEqual(r.status_code, 200)
         g = self.client.get('/api/state/')
         self.assertEqual(len(g.json()['data']['events']), 3)
         self.assertEqual(g.json()['data']['brandIcon'], 'data:image/png;base64,AAAA')
+        self.assertEqual(g.json()['data']['activePaycheckPlanId'], 1770000000000)
         r = self._put({'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
                        'events': [{'title': '', 'date': '2027-01-01'}]})
         self.assertEqual(r.status_code, 400)
@@ -845,6 +861,8 @@ class TemplateScriptTests(TestCase):
                        'function openEventModal(', 'function saveEvent(', 'function deleteEvent(',
                        'function eventTypeChanged(', 'const EVENT_TYPES = {',
                        "christmas: { label: 'Christmas', icon: 'fa-tree'",
+                       'id="planSearch"', 'function planSearchChanged(',
+                       'function bfEventSearchHaystack(',
                        'id="eventMonthNav"', 'id="eventMonthList"', 'id="eventUpcomingList"',
                        'id="eventModal"', 'id="eventYearly"',
                        'budgeted'):
@@ -880,6 +898,32 @@ class TemplateScriptTests(TestCase):
             self.assertIn(needle, html)
         # Bills keep their plain numeric-id onchange; events use the quoted key.
         self.assertIn("planAssign(${keyArg},'${r.ym}',this.value ? parseInt(this.value) : null)", html)
+
+    def test_plan_and_events_stay_in_sync(self):
+        """Adding an event (or funding it from a paycheck) is visible in the
+        Paycheck Planner immediately: saving an event re-renders everything,
+        switching to the planner or the event page re-renders them (like
+        Reports), and the state push sends EVERY state key — events, branding
+        and the selected paycheck used to be dropped, so they vanished on
+        reload."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('if (p === \'plan\') renderPlan(); if (p === \'events\') renderEvents();',
+                       'saveData(); closeEventModal(); renderAll();',
+                       'events: bfState.events || [],\n                    brandIcon: bfState.brandIcon',
+                       'activePaycheckPlanId: bfState.activePaycheckPlanId || null,',
+                       'brandIcon: bfState.brandIcon || \'\',\n                    brandEmoji: bfState.brandEmoji || \'\''):
+            self.assertIn(needle, html)
+        views_path = os.path.join(str(settings.BASE_DIR), 'tracker', 'views.py')
+        with open(views_path, encoding='utf-8') as fh:
+            views = fh.read()
+        # Date.now() ids survive; the selected paycheck persists.
+        self.assertIn('0 < pid < 9_007_199_254_740_991', views)
+        self.assertIn('0 < eid < 9_007_199_254_740_991', views)
+        self.assertIn("'activePaycheckPlanId': active_plan", views)
 
     def test_all_bills_cadence_filter_and_yearly_view_exist(self):
         """All Bills gains a cadence filter (All types / Monthly / Yearly /

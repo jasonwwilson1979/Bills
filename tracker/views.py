@@ -148,6 +148,13 @@ def api_state(request):
         else:
             brand_emoji = (existing.data or {}).get('brandEmoji') if existing else ''
         brand_emoji = str(brand_emoji or '')[:8]
+        if 'activePaycheckPlanId' in payload:
+            active_plan = payload.get('activePaycheckPlanId')
+            if active_plan is not None and (isinstance(active_plan, bool) or not isinstance(active_plan, int) or active_plan <= 0 or active_plan >= 9_007_199_254_740_991):
+                raise ValueError('activePaycheckPlanId must be a positive id or null')
+        else:
+            # Key omitted (e.g. an older tab) -> keep whatever is stored
+            active_plan = (existing.data or {}).get('activePaycheckPlanId') if existing else None
     except ValueError as exc:
         return HttpResponseBadRequest(str(exc))
 
@@ -161,6 +168,7 @@ def api_state(request):
         'events': events,
         'brandIcon': brand_icon,
         'brandEmoji': brand_emoji,
+        'activePaycheckPlanId': active_plan,
     }
     obj, _created = UserData.objects.get_or_create(user=owner, defaults={'data': doc})
     if obj.data != doc:
@@ -255,7 +263,11 @@ def _validate_plan_item(raw):
             clean[str(key)[:40]] = round(float(value), 2)
     plan = {'amount': round(float(amount), 2), 'date': pdate, 'nextDate': ndate, 'allocations': clean}
     pid = raw.get('id')
-    if isinstance(pid, int) and 0 < pid < 2_147_483_647:
+    # Plans created in the app use Date.now() ids (~1.7e12) — the old 2**31 cap
+    # silently STRIPPED them on every save, so after a reload paychecks had no
+    # id and assigning bills/events to one quietly failed. Accept any JS-safe
+    # integer instead.
+    if isinstance(pid, int) and 0 < pid < 9_007_199_254_740_991:
         plan['id'] = pid
     return plan
 
@@ -308,7 +320,9 @@ def _validate_events(raw):
             'notes': str(raw_event.get('notes') or '')[:300],
         }
         eid = raw_event.get('id')
-        if isinstance(eid, int) and 0 < eid < 2_147_483_647:
+        # Same JS-safe-integer rule as paycheck plans: Date.now() ids must
+        # survive the round-trip or edit/delete/funding assignments break.
+        if isinstance(eid, int) and 0 < eid < 9_007_199_254_740_991:
             event['id'] = eid
         clean.append(event)
     return clean

@@ -999,6 +999,7 @@
                 </div></div>
                 <div class="card"><div class="card-header"><h3 class="card-title">📅 Plan by month</h3><button class="btn btn-primary btn-sm" onclick="planAutoMonth()"><i class="fas fa-wand-magic-sparkles"></i> Auto-plan month</button></div><div class="card-body">
                     <div id="planMonthNav" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;"></div>
+                    <div class="search-input" style="margin-bottom:12px;"><i class="fas fa-search"></i><input type="text" class="form-input" id="planSearch" placeholder="Search this month — bill, event, person, amount…" oninput="planSearchChanged(this.value)" style="width:100%;"></div>
                     <p style="font-size:12px;color:var(--text-muted);margin:-6px 0 12px;">Pick the month, then choose which paycheck pays each bill. The same bill can be planned again in later months — assignments are saved as you go and stay editable.</p>
                     <div id="planMonthList"></div>
                     <div id="planMonthSummary" style="margin-top:12px;font-size:12.5px;color:var(--text-muted);"></div>
@@ -3149,7 +3150,10 @@
         }
 
         // NAVIGATION
-        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); if (p === 'reports') renderReports(currentReportView); chatSwitchHook(p); window.scrollTo(0, 0); }
+        // Pages whose content depends on live data re-render on switch, so a
+        // view never shows stale numbers (Reports showed zeros, the paycheck
+        // planner missed newly added events).
+        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); if (p === 'reports') renderReports(currentReportView); if (p === 'plan') renderPlan(); if (p === 'events') renderEvents(); chatSwitchHook(p); window.scrollTo(0, 0); }
         function toggleSidebar() { document.getElementById('sidebar').classList.toggle('open'); }
         function filterBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderDashboardBills(); }
         function filterAllBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderAllBills(); }
@@ -4137,6 +4141,7 @@
         // ({ billId: amt }); planNormalize() migrates it in place into the plan's
         // own month, so nothing is lost or re-entered.
         let planViewDate = new Date(); // which month the "Plan by month" card shows
+        let planSearch = '';           // narrows the "Plan by month" list while planning
         function planYm(iso) {
             if (iso && /^\d{4}-\d{2}/.test(String(iso))) return String(iso).slice(0, 7);
             const n = new Date();
@@ -4464,8 +4469,16 @@
         // each with a paycheck picker and an amount. Choosing a paycheck (or
         // "not planned") reassigns instantly; the amount edits that month's
         // planned payment on whichever paycheck holds it.
+        // The search narrows what you SEE while planning (bills and events,
+        // by name, person, type, amount, date or note) — but Auto-plan month
+        // and the paycheck totals still work on the whole month, so a filter
+        // can never silently skip items from the actual plan.
+        function planSearchChanged(v) { planSearch = v || ''; planRenderLists(); }
         function planRenderMonth() {
-            const rows = planMonthRows();
+            const all = planMonthRows();
+            const rows = all.filter(r => r.isEvent
+                ? bfMatchesQuery(bfEventSearchHaystack(r.b), planSearch)
+                : bfMatchesQuery(bfBillSearchHaystack(r.b), planSearch));
             const el = document.getElementById('planMonthList');
             if (!el) return;
             const picker = r => {
@@ -4487,14 +4500,21 @@
                     : r.b.isPayoff ? ` · balance ${formatCurrency(planBillBalance(r.b))} left` : '';
                 const title = r.isEvent ? bfEscapeHtml(r.b.title) + ' <span class="savings-bill-cadence yearly">Event</span>' : bfEscapeHtml(billTitle(r.b));
                 return `<div class="setting-row"${paid ? ' style="align-items:center;opacity:.65;"' : ' style="align-items:center;"'}>${rowIcon(r)}<div class="setting-info"><h4 style="font-size:14px;">${title} <span style="color:var(--text-muted);font-weight:400;">· due ${formatDate(r.date)}${planStatusTag(r.st)}</span></h4><p>${what} ${formatCurrency(r.owed)}${extra}${r.owner && !paid ? ` · planned on <b>${bfEscapeHtml(planTabLabel(r.owner))}</b>` : ''}</p></div><div style="display:flex;gap:8px;align-items:center;">${paid ? '<span style="color:var(--accent-green);font-size:13px;font-weight:700;">✓ Paid</span>' : picker(r)}</div></div>`;
-            }).join('') : `<p style="color:var(--text-muted);font-size:13px;">No bills or events in ${planMonthLabel()} — use the arrows above to look ahead.</p>`;
-            const plannable = rows.filter(r => r.st !== 'paid');
-            const plannedTotal = plannable.reduce((s, r) => s + (r.owner ? Math.min(planAllocGet(r.owner, r.key, r.ym), r.owed) : 0), 0);
-            const unTotal = plannable.reduce((s, r) => s + (r.owner ? 0 : r.owed), 0);
+            }).join('') : `<p style="color:var(--text-muted);font-size:13px;">${planSearch.trim() ? `Nothing matches your search in ${planMonthLabel()} — clear it to see the whole month.` : `No bills or events in ${planMonthLabel()} — use the arrows above to look ahead.`}</p>`;
             const sumEl = document.getElementById('planMonthSummary');
-            if (sumEl) sumEl.innerHTML = plannable.length
-                ? `Planned for ${planMonthLabel()}: <b>${formatCurrency(plannedTotal)}</b> of ${formatCurrency(plannable.reduce((s, r) => s + r.owed, 0))} due · still unplanned: <b>${formatCurrency(unTotal)}</b>`
-                : `Every bill due in ${planMonthLabel()} is already paid.`;
+            if (sumEl) {
+                if (!rows.length && planSearch.trim()) {
+                    sumEl.innerHTML = `Nothing in ${planMonthLabel()} matches your search — Auto-plan month still covers the whole month.`;
+                } else {
+                    const plannable = rows.filter(r => r.st !== 'paid');
+                    const plannedTotal = plannable.reduce((s, r) => s + (r.owner ? Math.min(planAllocGet(r.owner, r.key, r.ym), r.owed) : 0), 0);
+                    const unTotal = plannable.reduce((s, r) => s + (r.owner ? 0 : r.owed), 0);
+                    const filterNote = planSearch.trim() ? ` · showing ${rows.length} of ${all.length} item(s)` : '';
+                    sumEl.innerHTML = plannable.length
+                        ? `Planned for ${planMonthLabel()}: <b>${formatCurrency(plannedTotal)}</b> of ${formatCurrency(plannable.reduce((s, r) => s + r.owed, 0))} due · still unplanned: <b>${formatCurrency(unTotal)}</b>${filterNote}`
+                        : `Every bill due in ${planMonthLabel()} is already paid.`;
+                }
+            }
         }
         function planRenderLists() {
             planSyncInputs(); planFillAccounts();
@@ -4605,6 +4625,18 @@
             ensureState();
             if (!Array.isArray(bfState.events)) bfState.events = [];
             return bfState.events;
+        }
+        // Search haystack for events — shared with the paycheck planner's
+        // search, so a title, person, type ("christmas"), budget or note finds
+        // the row from either planner.
+        function bfEventSearchHaystack(e) {
+            const t = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+            return [
+                e.title || '', e.person || '', e.type || '', t.label || '',
+                bfAmountTerms(e.budget),
+                e.date || '', e.date ? formatDate(e.date) : '',
+                e.notes || '', 'event'
+            ].join(' ');
         }
         // Does the event have an occurrence in this month? Yearly events do in
         // their anchor month (any year); one-off events only in their exact one.
@@ -4783,7 +4815,7 @@
                 const current = planClaimedBy('e' + saved.id, targetYm, null);
                 if ((current ? current.id : null) !== chosen) planAssign('e' + saved.id, targetYm, chosen);
             }
-            saveData(); closeEventModal(); renderEvents();
+            saveData(); closeEventModal(); renderAll();
         }
         function deleteEvent(id) {
             if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
@@ -4798,7 +4830,7 @@
                     const months = (pl.allocations || {})['e' + id];
                     if (months) Object.keys(months).slice().forEach(ym => planAllocSet(pl, 'e' + id, ym, 0));
                 });
-                saveData(); renderEvents(); planRenderTabs(); planRenderLists();
+                saveData(); renderAll();
                 showToast('Event deleted.', 'info');
             }
         }
@@ -5908,7 +5940,21 @@
             fetch('/api/state/', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
-                body: JSON.stringify({ appName: getAppName(), budgets: getBudgets(), bills: bills, accounts: accounts, paycheckPlans: bfState.paycheckPlans || null, customCategories: bfState.customCategories || null })
+                // Every key of the state document goes up — omitting one (as an
+                // earlier version did for events) makes the server drop it and
+                // the data vanishes on the next reload.
+                body: JSON.stringify({
+                    appName: getAppName(),
+                    budgets: getBudgets(),
+                    bills: bills,
+                    accounts: accounts,
+                    paycheckPlans: bfState.paycheckPlans || null,
+                    activePaycheckPlanId: bfState.activePaycheckPlanId || null,
+                    customCategories: bfState.customCategories || null,
+                    events: bfState.events || [],
+                    brandIcon: bfState.brandIcon || '',
+                    brandEmoji: bfState.brandEmoji || ''
+                })
             }).then(r => {
                 if (r.status === 403) { showToast('👁️ View-only access — changes are not saved.', 'info'); return; }
                 if (!r.ok) throw new Error('HTTP ' + r.status);
