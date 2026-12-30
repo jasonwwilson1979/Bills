@@ -187,13 +187,13 @@ Notes:
   the same navy. Moving the darkness slider takes manual control of the
   background again.
 - **Event Planner — the paycheck planner's flow for people and occasions.**
-  A month-by-month planner for **holidays, birthdays and trips**: browse any
-  month (◀ ▶, month/year dropdowns, "This month"), see every event in it with
-  a countdown ("in 12 days"), its **budget**, and the month's budgeted total.
-  Birthdays and holidays repeat **every year** automatically (the type pre-ticks
-  that); trips are one-off. "Coming up next" lists the six nearest events
-  across all months. Everything saves with the account, rides along in
-  backups, and stays editable.
+  A month-by-month planner for **Christmas, birthdays, holidays and trips**:
+  browse any month (◀ ▶, month/year dropdowns, "This month"), see every event
+  in it with a countdown ("in 12 days"), its **budget**, and the month's
+  budgeted total. Christmas, birthdays and holidays repeat **every year**
+  automatically (the type pre-ticks that); trips are one-off. "Coming up next"
+  lists the six nearest events across all months. Everything saves with the
+  account, rides along in backups, and stays editable.
 - **Events can be funded from a paycheck.** The event form has a "Take budget
   from paycheck" picker (fed by your Paycheck Plan paychecks), and events show
   up **inside the Paycheck Planner** next to bills in the month view —

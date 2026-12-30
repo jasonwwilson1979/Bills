@@ -1398,7 +1398,7 @@
                 <div class="form-group"><label class="form-label">Event</label><input type="text" class="form-input" id="eventTitle" maxlength="60" placeholder="e.g., Mom's Birthday, Christmas, Hawaii trip"></div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Who (optional)</label><input type="text" class="form-input" id="eventPerson" maxlength="40" placeholder="e.g., Mom"></div>
-                    <div class="form-group"><label class="form-label">Type</label><select class="form-select" id="eventType" onchange="eventTypeChanged()"><option value="birthday">🎂 Birthday</option><option value="holiday">🎄 Holiday</option><option value="trip">✈️ Trip</option><option value="other">📅 Other</option></select></div>
+                    <div class="form-group"><label class="form-label">Type</label><select class="form-select" id="eventType" onchange="eventTypeChanged()"><option value="birthday">🎂 Birthday</option><option value="christmas">🎅 Christmas</option><option value="holiday">🎄 Holiday</option><option value="trip">✈️ Trip</option><option value="other">📅 Other</option></select></div>
                 </div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Date</label><input type="date" class="form-input" id="eventDate"></div>
@@ -4597,6 +4597,7 @@
         const EVENT_TYPES = {
             birthday: { label: 'Birthday', icon: 'fa-cake-candles', color: '#f472b6' },
             holiday: { label: 'Holiday', icon: 'fa-gift', color: '#34d399' },
+            christmas: { label: 'Christmas', icon: 'fa-tree', color: '#ef4444' },
             trip: { label: 'Trip', icon: 'fa-plane', color: '#38bdf8' },
             other: { label: 'Other', icon: 'fa-calendar-day', color: '#a78bfa' },
         };
@@ -4741,11 +4742,11 @@
             document.getElementById('eventModal').classList.add('active');
         }
         function closeEventModal() { document.getElementById('eventModal').classList.remove('active'); editingEventId = null; }
-        // Birthdays and holidays repeat yearly by nature — pre-tick the toggle
-        // when their type is picked (it stays user-editable).
+        // Birthdays, Christmas and holidays repeat yearly by nature — pre-tick
+        // the toggle when their type is picked (it stays user-editable).
         function eventTypeChanged() {
             const type = document.getElementById('eventType').value;
-            document.getElementById('eventYearly').checked = type === 'birthday' || type === 'holiday';
+            document.getElementById('eventYearly').checked = type === 'birthday' || type === 'holiday' || type === 'christmas';
         }
         function saveEvent() {
             if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }

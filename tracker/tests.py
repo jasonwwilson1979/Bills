@@ -531,23 +531,25 @@ class PaycheckPlanTests(TestCase):
                    {'id': 5, 'title': "Mom's Birthday", 'person': 'Mom', 'type': 'birthday',
                     'date': '1970-03-14', 'budget': 120.5, 'yearly': True, 'notes': 'gift ideas'},
                    {'title': 'Hawaii trip', 'type': 'trip', 'date': '2027-06-01', 'budget': 2000},
+                   {'title': 'Christmas', 'type': 'christmas', 'date': '2026-12-25', 'budget': 500, 'yearly': True},
                ],
                'brandIcon': 'data:image/png;base64,AAAA', 'brandEmoji': ''}
         r = self._put(doc)
         self.assertEqual(r.status_code, 200)
         g = self.client.get('/api/state/')
         data = g.json()['data']
-        self.assertEqual(len(data['events']), 2)
+        self.assertEqual(len(data['events']), 3)
         self.assertEqual(data['events'][0]['title'], "Mom's Birthday")
         self.assertEqual(data['events'][0]['type'], 'birthday')
         self.assertEqual(data['events'][0]['budget'], 120.5)
         self.assertEqual(data['events'][1]['yearly'], False)
+        self.assertEqual(data['events'][2]['type'], 'christmas')
         self.assertEqual(data['brandIcon'], 'data:image/png;base64,AAAA')
         # Omitted keys survive; bad payloads are rejected.
         r = self._put({'appName': 'B2', 'budgets': {}, 'bills': [], 'accounts': []})
         self.assertEqual(r.status_code, 200)
         g = self.client.get('/api/state/')
-        self.assertEqual(len(g.json()['data']['events']), 2)
+        self.assertEqual(len(g.json()['data']['events']), 3)
         self.assertEqual(g.json()['data']['brandIcon'], 'data:image/png;base64,AAAA')
         r = self._put({'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
                        'events': [{'title': '', 'date': '2027-01-01'}]})
@@ -842,6 +844,7 @@ class TemplateScriptTests(TestCase):
                        'function eventRenderUpcoming(', 'function renderEvents(',
                        'function openEventModal(', 'function saveEvent(', 'function deleteEvent(',
                        'function eventTypeChanged(', 'const EVENT_TYPES = {',
+                       "christmas: { label: 'Christmas', icon: 'fa-tree'",
                        'id="eventMonthNav"', 'id="eventMonthList"', 'id="eventUpcomingList"',
                        'id="eventModal"', 'id="eventYearly"',
                        'budgeted'):

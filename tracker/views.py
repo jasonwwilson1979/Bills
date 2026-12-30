@@ -293,7 +293,7 @@ def _validate_events(raw):
         except ValueError:
             raise ValueError('event date must be a YYYY-MM-DD date')
         etype = str(raw_event.get('type') or 'other')[:20]
-        if etype not in ('birthday', 'holiday', 'trip', 'other'):
+        if etype not in ('birthday', 'christmas', 'holiday', 'trip', 'other'):
             etype = 'other'
         budget = raw_event.get('budget', 0)
         if isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget < 0 or budget > 1_000_000:
