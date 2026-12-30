@@ -1,5 +1,6 @@
 import datetime
 import json
+import re
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -205,9 +206,27 @@ def _validate_plan_item(raw):
         raise ValueError('Too many allocations')
     clean = {}
     for key, value in allocations.items():
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > 1_000_000:
-            raise ValueError('allocation amounts must be numbers between 0 and 1,000,000')
-        clean[str(key)[:40]] = round(float(value), 2)
+        if isinstance(value, dict):
+            # Per-month shape used by the month-by-month planner:
+            # { billId: { 'YYYY-MM': amount } } — one entry per occurrence,
+            # so the same bill can be planned across several months.
+            if len(value) > 60:
+                raise ValueError('too many planned months for one bill')
+            months = {}
+            for ym, amt in value.items():
+                ymk = str(ym)[:7]
+                if not re.fullmatch(r'\d{4}-(?:0[1-9]|1[0-2])', ymk):
+                    raise ValueError('allocation months must look like YYYY-MM')
+                if isinstance(amt, bool) or not isinstance(amt, (int, float)) or amt < 0 or amt > 1_000_000:
+                    raise ValueError('allocation amounts must be numbers between 0 and 1,000,000')
+                months[ymk] = round(float(amt), 2)
+            clean[str(key)[:40]] = months
+        else:
+            # Legacy flat shape ({ billId: amount }); still accepted so older
+            # saved documents keep validating until the client migrates them.
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or value > 1_000_000:
+                raise ValueError('allocation amounts must be numbers between 0 and 1,000,000')
+            clean[str(key)[:40]] = round(float(value), 2)
     plan = {'amount': round(float(amount), 2), 'date': pdate, 'nextDate': ndate, 'allocations': clean}
     pid = raw.get('id')
     if isinstance(pid, int) and 0 < pid < 2_147_483_647:

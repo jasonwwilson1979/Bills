@@ -502,11 +502,35 @@ class PaycheckPlanTests(TestCase):
         plans = g.json()['data']['paycheckPlans']
         self.assertEqual(plans, [{'amount': 500.0, 'date': '2026-10-01', 'nextDate': '', 'allocations': {}}])
 
+    def test_paycheck_plans_accept_month_allocations(self):
+        """The month-by-month planner stores one allocation PER OCCURRENCE:
+        { billId: { 'YYYY-MM': amount } } — so the same bill can be planned for
+        several months, even across different paychecks. Legacy flat amounts
+        keep round-tripping untouched alongside the nested shape."""
+        doc = {'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
+               'paycheckPlans': [
+                   {'id': 7, 'amount': 2000, 'date': '2026-11-15',
+                    'allocations': {'1': {'2026-11': 1400}, '2': {'2026-11': 90, '2026-12': 90}}},
+                   {'amount': 1800, 'date': '2026-12-01', 'allocations': {'1': 75}},
+               ]}
+        r = self._put(doc)
+        self.assertEqual(r.status_code, 200)
+        g = self.client.get('/api/state/')
+        plans = g.json()['data']['paycheckPlans']
+        self.assertEqual(plans[0]['allocations'],
+                         {'1': {'2026-11': 1400.0}, '2': {'2026-11': 90.0, '2026-12': 90.0}})
+        # A flat amount is stored as-is (the client migrates it on load).
+        self.assertEqual(plans[1]['allocations'], {'1': 75.0})
+
     def test_paycheck_plans_validation_rejects_bad_payloads(self):
         base = {'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': []}
         for bad in ('nope', 12, {'amount': 'rich'}, [{'amount': True}], [{'amount': -5}],
                     [{'date': 'soon'}], [{'nextDate': 'soon'}], [{'allocations': {'1': 'x'}}],
-                    [{'allocations': []}], [{'allocations': 5}]):
+                    [{'allocations': []}], [{'allocations': 5}],
+                    # month-shaped allocations: bad month key, bad inner amount
+                    [{'allocations': {'1': {'13-2026': 5}}}],
+                    [{'allocations': {'1': {'2026-13': 5}}}],
+                    [{'allocations': {'1': {'2026-11': 'lots'}}}]):
             doc = dict(base, paycheckPlans=bad)
             r = self._put(doc)
             self.assertEqual(r.status_code, 400, msg=f'payload {bad!r} should be rejected')
@@ -654,6 +678,40 @@ class TemplateScriptTests(TestCase):
                        'Scheduled</button>', 'dot blue',
                        'renderBillRow(b, view)', "planBillOwes(r.b, r.occ.st)"):
             self.assertIn(needle, html)
+
+    def test_paycheck_planner_plans_month_by_month(self):
+        """The planner shows a month navigator with every bill due in the
+        viewed month; each row picks the paycheck that pays it (and the same
+        bill can be planned again in later months). Allocations are stored
+        per (bill, month), legacy flat data migrates on load, 'Auto-plan
+        month' assigns each bill to the closest paycheck on/before its due
+        date, and recording payments keeps later-month plans intact."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('let planViewDate', 'function planNormalize(',
+                       'function planMonthRows(', 'function planClaimedBy(',
+                       'function planAssign(', 'function planSetMonthAlloc(',
+                       'function planAutoMonth(',
+                       'function planRenderMonthNav(', 'function planNavShift(',
+                       'function planNavJump(', 'function planNavToday(',
+                       'function planRenderMonth(', 'function planTabLabel(',
+                       'id="planMonthNav"', 'id="planMonthList"', 'id="planMonthSummary"',
+                       'id="planWaitingLabel"',
+                       "onchange=\"planAssign(${r.b.id},'${r.ym}',this.value ? parseInt(this.value) : null)\"",
+                       "onchange=\"planSetMonthAlloc(${r.b.id},'${r.ym}',this.value)\"",
+                       'planClaimedBy(r.b.id, planYm(r.occ.date), p.id)',
+                       'const curYm = planYm(date);', 'e.ym <= curYm'):
+            self.assertIn(needle, html)
+        # The old whole-bill claim and the read-only wait/next lists are gone:
+        # planning ahead is the point of the month view.
+        self.assertNotIn('function planClaimedElsewhere(', html)
+        self.assertNotIn('id="planWaitList"', html)
+        self.assertNotIn('id="planNextList"', html)
+        # Legacy flat allocations are migrated into the plan's own month.
+        self.assertIn('allocs[bid] = v > 0 ? { [fallbackYm]: Math.round(v * 100) / 100 } : {};', html)
 
     def test_rich_notes_and_bill_tags_exist(self):
         """Rich notes editor (with sanitizer), expandable note panels, bill

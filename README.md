@@ -140,6 +140,18 @@ Notes:
   own blue status badge and filter tab, and automatically appears in the
   Paycheck Plan when it falls inside a paycheck's coverage window. A month
   counts as paid only when a payment was actually recorded during it.
+- **Paycheck Plan works month by month.** The planner has its own month
+  navigator (◀ ▶, month/year dropdowns, "This month") listing every bill due
+  in the month being viewed; each row picks **which paycheck pays it** and the
+  amount. The same bill can be planned again in later months — even on a
+  different paycheck — because plans store one allocation per (bill, month).
+  **Auto-plan month** assigns each unplanned bill to the closest paycheck dated
+  on or before its due day (falling back to the earliest paycheck). Everything
+  saves as you go and stays editable — come back to any month and reassign.
+  The paycheck's own card lists its planned occurrences across all months, and
+  **Record** marks bills due up to the payment's month as paid while **keeping
+  later-month plans** on the paycheck. Older single-amount plans migrate
+  automatically into the new per-month format.
 
 ## Deploying to an Ubuntu server
 
