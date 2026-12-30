@@ -1403,7 +1403,7 @@
                 </div>
                 <div class="form-row">
                     <div class="form-group"><label class="form-label">Date</label><input type="date" class="form-input" id="eventDate"></div>
-                    <div class="form-group"><label class="form-label">Budget ($)</label><input type="number" class="form-input" id="eventBudget" placeholder="0.00" step="0.01" min="0"></div>
+                    <div class="form-group"><label class="form-label">Budget ($)</label><input type="number" class="form-input" id="eventBudget" placeholder="0.00" step="0.01" min="0" oninput="renderEventPlanOptions()"></div>
                 </div>
                 <div class="form-group"><label class="form-label">Take budget from paycheck</label><select class="form-select" id="eventPlanSelect"></select><p class="form-hint" id="eventPlanHint"></p></div>
                 <label style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-secondary);cursor:pointer;margin-top:4px;">
@@ -4177,7 +4177,14 @@
                 const old = (bfState.paycheckPlan && typeof bfState.paycheckPlan === 'object') ? bfState.paycheckPlan : null;
                 bfState.paycheckPlans = old ? [old] : [];
             }
-            bfState.paycheckPlans.forEach(p => { if (typeof p.nextDate !== 'string') p.nextDate = ''; });
+            // Self-heal ids: paychecks saved before the id fix came back from
+            // the server WITHOUT one, which made tab selection and event
+            // funding silently do nothing. Every plan gets a unique id.
+            const usedIds = new Set(bfState.paycheckPlans.map(x => x.id).filter(Boolean));
+            bfState.paycheckPlans.forEach(p => {
+                if (typeof p.nextDate !== 'string') p.nextDate = '';
+                if (!p.id) { let candidate = Date.now(); while (usedIds.has(candidate)) candidate += 1; p.id = candidate; usedIds.add(candidate); }
+            });
             bfState.paycheckPlans.forEach(planNormalize);
             return bfState.paycheckPlans;
         }
@@ -4624,6 +4631,12 @@
         function eventsGet() {
             ensureState();
             if (!Array.isArray(bfState.events)) bfState.events = [];
+            // Self-heal ids exactly like paycheck plans: events saved before
+            // the id fix came back from the server without one.
+            const usedIds = new Set(bfState.events.map(x => x.id).filter(Boolean));
+            bfState.events.forEach(e => {
+                if (!e.id) { let candidate = Date.now(); while (usedIds.has(candidate)) candidate += 1; e.id = candidate; usedIds.add(candidate); }
+            });
             return bfState.events;
         }
         // Search haystack for events — shared with the paycheck planner's
@@ -4675,6 +4688,20 @@
             const d = new Date(iso + 'T00:00:00');
             if (isNaN(d.getTime())) return null;
             return Math.round((d - t) / 864e5);
+        }
+        // Which month's occurrence does a funding assignment apply to? The one
+        // the user is planning for: the typed date's month when it is this
+        // month or later (so Christmas added on Dec 29 funds THIS December,
+        // where the planner is looking); for a yearly event whose date already
+        // passed, the same month next year. A past one-off has nothing to fund.
+        function eventTargetYm(e) {
+            if (!e || !e.date) return '';
+            const anchor = planYm(e.date);
+            const now = new Date();
+            const nowYm = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+            if (anchor >= nowYm) return anchor;
+            if (e.yearly) return (now.getFullYear() + 1) + '-' + anchor.slice(5, 7);
+            return '';
         }
         function eventRenderNav() {
             const el = document.getElementById('eventMonthNav');
@@ -4747,13 +4774,18 @@
         function renderEventPlanOptions(selectedPlanId) {
             const sel = document.getElementById('eventPlanSelect');
             if (!sel) return;
+            // Without an explicit target, keep whatever the dropdown shows.
+            if (selectedPlanId === undefined && sel.value) selectedPlanId = parseInt(sel.value, 10);
             const plans = plansGet().filter(p2 => p2.date).sort((a, b2) => (a.date < b2.date ? -1 : 1));
             sel.innerHTML = '<option value="">— not set —</option>'
                 + plans.map(p2 => `<option value="${p2.id}"${selectedPlanId && selectedPlanId === p2.id ? ' selected' : ''}>${bfEscapeHtml(planTabLabel(p2))}${p2.amount ? ` · ${formatCurrency(p2.amount)}` : ''}</option>`).join('');
             const hint = document.getElementById('eventPlanHint');
-            if (hint) hint.textContent = plans.length
+            if (!hint) return;
+            if (!plans.length) { hint.textContent = 'Add a paycheck in the Paycheck Planner to fund events from one.'; return; }
+            const budget = parseFloat(document.getElementById('eventBudget').value) || 0;
+            hint.textContent = budget > 0
                 ? "The event's budget is taken out of this paycheck's planned money — it also shows up in the Paycheck Planner."
-                : 'Add a paycheck in the Paycheck Planner to fund events from one.';
+                : 'Set a budget above so the paycheck has something to take out.';
         }
         function openEventModal(id) {
             if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
@@ -4767,8 +4799,8 @@
             document.getElementById('eventBudget').value = e && e.budget ? e.budget : '';
             document.getElementById('eventYearly').checked = !!(e && e.yearly);
             document.getElementById('eventNotes').value = e ? (e.notes || '') : '';
-            const nextOcc = e ? eventNextDate(e) : '';
-            const owner = (e && nextOcc) ? planClaimedBy('e' + e.id, nextOcc.slice(0, 7), null) : null;
+            const targetYm = e ? eventTargetYm(e) : '';
+            const owner = (e && targetYm) ? planClaimedBy('e' + e.id, targetYm, null) : null;
             renderEventPlanOptions(owner ? owner.id : null);
             eventTypeChanged();
             document.getElementById('eventModal').classList.add('active');
@@ -4806,9 +4838,9 @@
                 events.push(saved);
                 showToast('Event added.', 'success');
             }
-            // Apply the paycheck funding choice to the event's next occurrence.
-            const nextOcc = eventNextDate(saved);
-            const targetYm = nextOcc ? nextOcc.slice(0, 7) : '';
+            // Apply the paycheck funding choice to the occurrence being
+            // planned for (eventTargetYm) — the month the planner shows.
+            const targetYm = eventTargetYm(saved);
             if (targetYm) {
                 const sel = document.getElementById('eventPlanSelect');
                 const chosen = sel && sel.value ? parseInt(sel.value, 10) : null;

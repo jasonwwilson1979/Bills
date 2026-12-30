@@ -930,7 +930,11 @@ class TemplateScriptTests(TestCase):
                        # Pending saves are flushed on page close (the 400 ms
                        # debounce would otherwise lose the last change).
                        "window.addEventListener('beforeunload', () => {",
-                       'keepalive: true,'):
+                       'keepalive: true,',
+                       # Self-healing ids + funding the occurrence being planned.
+                       'if (!p.id) { let candidate = Date.now(); while (usedIds.has(candidate)) candidate += 1; p.id = candidate; usedIds.add(candidate); }',
+                       'function eventTargetYm(',
+                       'if (anchor >= nowYm) return anchor;'):
             self.assertIn(needle, html)
         views_path = os.path.join(str(settings.BASE_DIR), 'tracker', 'views.py')
         with open(views_path, encoding='utf-8') as fh:
