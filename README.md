@@ -215,6 +215,8 @@ Notes:
   it" until a refresh. All state keys (events, branding, the selected
   paycheck) are sent on every save, and `Date.now()` ids of paychecks and
   events survive the round-trip, so assignments keep working after reloads.
+  A pending save is also flushed the moment the page is closed or reloaded,
+  so the very last change always reaches the database.
 - **Reports render the moment you open them.** Switching to Reports (or
   changing any data) refreshes the active report view — no more zeros until a
   refresh — and the Overview trend chart now shows real billed totals for the

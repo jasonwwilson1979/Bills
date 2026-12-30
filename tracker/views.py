@@ -19,7 +19,7 @@ MAX_STATE_BYTES = 5 * 1024 * 1024  # 5 MB is plenty for thousands of bills
 # Shown in Settings → App Customization so you can always tell which build of
 # the app a browser is running. Bump on every change (minor for features,
 # patch for fixes) — the user checks this to confirm they got an update.
-BILLFLOW_VERSION = '2.1.0'
+BILLFLOW_VERSION = '2.1.1'
 
 
 def _user_data(user):

@@ -926,7 +926,11 @@ class TemplateScriptTests(TestCase):
                        'saveData(); closeEventModal(); renderAll();',
                        'events: bfState.events || [],\n                    brandIcon: bfState.brandIcon',
                        'activePaycheckPlanId: bfState.activePaycheckPlanId || null,',
-                       'brandIcon: bfState.brandIcon || \'\',\n                    brandEmoji: bfState.brandEmoji || \'\''):
+                       'brandIcon: bfState.brandIcon || \'\',\n                    brandEmoji: bfState.brandEmoji || \'\'',
+                       # Pending saves are flushed on page close (the 400 ms
+                       # debounce would otherwise lose the last change).
+                       "window.addEventListener('beforeunload', () => {",
+                       'keepalive: true,'):
             self.assertIn(needle, html)
         views_path = os.path.join(str(settings.BASE_DIR), 'tracker', 'views.py')
         with open(views_path, encoding='utf-8') as fh:

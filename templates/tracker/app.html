@@ -5963,6 +5963,35 @@
             });
         }
 
+        // Flush a pending save when the page is closed or reloaded. Saves are
+        // debounced by 400 ms, so the very last change could otherwise be lost
+        // on a quick close. keepalive lets the request finish during unload;
+        // sendBeacon cannot carry the CSRF header, so fetch+keepalive it is.
+        window.addEventListener('beforeunload', () => {
+            if (!bfSaveTimer) return;
+            clearTimeout(bfSaveTimer);
+            bfSaveTimer = null;
+            if (BF_BOOTSTRAP.sharing && BF_BOOTSTRAP.sharing.readOnly) return;
+            ensureState();
+            fetch('/api/state/', {
+                method: 'PUT',
+                keepalive: true,
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify({
+                    appName: getAppName(),
+                    budgets: getBudgets(),
+                    bills: bills,
+                    accounts: accounts,
+                    paycheckPlans: bfState.paycheckPlans || null,
+                    activePaycheckPlanId: bfState.activePaycheckPlanId || null,
+                    customCategories: bfState.customCategories || null,
+                    events: bfState.events || [],
+                    brandIcon: bfState.brandIcon || '',
+                    brandEmoji: bfState.brandEmoji || ''
+                })
+            }).catch(() => {});
+        });
+
         // ---- Sharing management (owner side, Settings page) ----
         function sharingFetch(method, body) {
             return fetch('/api/sharing/', {
