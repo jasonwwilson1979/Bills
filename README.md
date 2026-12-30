@@ -191,9 +191,12 @@ Notes:
   browse any month (◀ ▶, month/year dropdowns, "This month"), see every event
   in it with a countdown ("in 12 days"), its **budget**, and the month's
   budgeted total. Christmas, birthdays and holidays repeat **every year**
-  automatically (the type pre-ticks that); trips are one-off. "Coming up next"
-  lists the six nearest events across all months. Everything saves with the
-  account, rides along in backups, and stays editable.
+  automatically (the type pre-ticks that); trips are one-off. A **search box**
+  narrows the month list and "Coming up next" — by name, person, **type**
+  ("christmas", "birthday"), budget, date or notes — with an "x of y shown"
+  note while filtering. "Coming up next" lists the six nearest events across
+  all months. Everything saves with the account, rides along in backups, and
+  stays editable.
 - **Events can be funded from a paycheck.** The event form has a "Take budget
   from paycheck" picker (fed by your Paycheck Plan paychecks), and events show
   up **inside the Paycheck Planner** next to bills in the month view —

@@ -1012,6 +1012,7 @@
                 <div class="page-header"><div><h1 class="page-title">🎉 Event Planner</h1><p class="page-subtitle">Plan holidays, birthdays and trips — budget for each one, month by month.</p></div><div class="header-actions"><button class="btn btn-secondary mobile-menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button><button class="btn btn-primary" onclick="openEventModal()"><i class="fas fa-plus"></i> Add Event</button></div></div>
                 <div class="card"><div class="card-body">
                     <div id="eventMonthNav" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;"></div>
+                    <div class="search-input" style="margin-bottom:12px;"><i class="fas fa-search"></i><input type="text" class="form-input" id="eventSearch" placeholder="Search events — name, person, type, budget…" oninput="eventSearchChanged(this.value)" style="width:100%;"></div>
                     <p style="font-size:12px;color:var(--text-muted);margin:-6px 0 12px;">Birthdays and holidays repeat every year; trips are one-off. Every event carries a budget so you can see what each month of celebrations costs.</p>
                     <div id="eventMonthSummary" style="margin-bottom:14px;font-size:12.5px;color:var(--text-muted);"></div>
                     <div id="eventMonthList"></div>
@@ -4639,16 +4640,22 @@
             });
             return bfState.events;
         }
+        // The Event Planner's own search — narrows the month list and the
+        // "Coming up next" list. Same "search anything" matcher as everywhere
+        // else: title, person, TYPE (type the word "christmas" or "birthday"),
+        // budget, date or notes all find rows.
+        let eventSearch = '';
+        function eventSearchChanged(v) { eventSearch = v || ''; renderEvents(); }
         // Search haystack for events — shared with the paycheck planner's
-        // search, so a title, person, type ("christmas"), budget or note finds
-        // the row from either planner.
+        // search, so a title, person, TYPE (type the word "christmas" or
+        // "birthday"), budget, date or notes finds the row from either planner.
         function bfEventSearchHaystack(e) {
             const t = EVENT_TYPES[e.type] || EVENT_TYPES.other;
             return [
                 e.title || '', e.person || '', e.type || '', t.label || '',
                 bfAmountTerms(e.budget),
                 e.date || '', e.date ? formatDate(e.date) : '',
-                e.notes || '', 'event'
+                e.notes || '', e.yearly ? 'yearly recurring' : 'one-time', 'event'
             ].join(' ');
         }
         // Does the event have an occurrence in this month? Yearly events do in
@@ -4745,26 +4752,30 @@
         }
         function eventRenderMonth() {
             const y = eventViewDate.getFullYear(), m = eventViewDate.getMonth();
-            const rows = eventsGet().filter(e => eventOccursIn(e, y, m))
+            const all = eventsGet().filter(e => eventOccursIn(e, y, m))
                 .map(e => ({ e: e, date: eventDateIn(e, y, m) }))
                 .sort((a, b) => (a.date < b.date ? -1 : 1));
+            // The search narrows the list (name, person, type, budget, date,
+            // notes); the summary shows what is shown with an "x of y" note.
+            const rows = all.filter(r => bfMatchesQuery(bfEventSearchHaystack(r.e), eventSearch));
             const list = document.getElementById('eventMonthList');
             if (list) list.innerHTML = rows.length ? rows.map(r => eventRow(r.e, r.date)).join('')
-                : `<div class="empty-state" style="padding:30px 20px;"><i class="fas fa-gift"></i><h3>No events in ${monthNames[m]} ${y}</h3><p>${eventsGet().length ? 'Use the arrows above to browse other months.' : 'Add a birthday, holiday or trip to start planning.'}</p></div>`;
+                : `<div class="empty-state" style="padding:30px 20px;"><i class="fas fa-gift"></i><h3>${eventSearch.trim() ? 'No events match your search' : `No events in ${monthNames[m]} ${y}`}</h3><p>${eventSearch.trim() ? `Clear the search to see everything in ${monthNames[m]} ${y}.` : (eventsGet().length ? 'Use the arrows above to browse other months.' : 'Add a birthday, holiday or trip to start planning.')}</p></div>`;
             const total = rows.reduce((s, r) => s + (r.e.budget || 0), 0);
             const sum = document.getElementById('eventMonthSummary');
             if (sum) sum.innerHTML = rows.length
-                ? `<i class="fas fa-coins" style="color:var(--accent-orange);"></i> ${rows.length} event(s) in ${monthNames[m]} ${y} — <b>${formatCurrency(total)}</b> budgeted`
-                : `Nothing budgeted for ${monthNames[m]} ${y} yet.`;
+                ? `<i class="fas fa-coins" style="color:var(--accent-orange);"></i> ${eventSearch.trim() ? `${rows.length} of ${all.length} event(s) shown` : `${rows.length} event(s)`} in ${monthNames[m]} ${y} — <b>${formatCurrency(total)}</b> budgeted`
+                : (eventSearch.trim() ? `Nothing in ${monthNames[m]} ${y} matches your search.` : `Nothing budgeted for ${monthNames[m]} ${y} yet.`);
         }
         function eventRenderUpcoming() {
             const el = document.getElementById('eventUpcomingList');
             if (!el) return;
-            const rows = eventsGet().map(e => ({ e: e, date: eventNextDate(e) })).filter(r => r.date)
+            const rows = eventsGet().map(e => ({ e: e, date: eventNextDate(e) }))
+                .filter(r => r.date && bfMatchesQuery(bfEventSearchHaystack(r.e), eventSearch))
                 .sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 6);
             el.innerHTML = rows.length
                 ? rows.map(r => { const days = eventDaysUntil(r.date); const t = EVENT_TYPES[r.e.type] || EVENT_TYPES.other; return `<div class="setting-row" style="align-items:center;"><div style="width:34px;height:34px;border-radius:var(--radius-sm);background:${t.color}1f;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas ${t.icon}" style="color:${t.color};font-size:13px;"></i></div><div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(r.e.title)}${r.e.person ? ` <span style="color:var(--text-muted);font-weight:400;">· ${bfEscapeHtml(r.e.person)}</span>` : ''}</h4><p>${formatDate(r.date)} · in ${days} day${days === 1 ? '' : 's'}</p></div><div style="font-weight:700;color:var(--accent-green);flex-shrink:0;">${r.e.budget ? formatCurrency(r.e.budget) : '—'}</div></div>`; }).join('')
-                : '<p style="color:var(--text-muted);font-size:13px;">No upcoming events — add one with the button above.</p>';
+                : `<p style="color:var(--text-muted);font-size:13px;">${eventSearch.trim() ? 'No upcoming events match your search.' : 'No upcoming events — add one with the button above.'}</p>`;
         }
         function renderEvents() { eventRenderNav(); eventRenderMonth(); eventRenderUpcoming(); }
         // The "Take budget from paycheck" picker: which paycheck funds this

@@ -874,6 +874,7 @@ class TemplateScriptTests(TestCase):
                        "christmas: { label: 'Christmas', icon: 'fa-tree'",
                        'id="planSearch"', 'function planSearchChanged(',
                        'function bfEventSearchHaystack(',
+                       'id="eventSearch"', 'function eventSearchChanged(',
                        'id="eventMonthNav"', 'id="eventMonthList"', 'id="eventUpcomingList"',
                        'id="eventModal"', 'id="eventYearly"',
                        'budgeted'):
