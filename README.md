@@ -212,6 +212,15 @@ Notes:
   search narrows what you see — the summary shows "showing X of Y item(s)" —
   while Auto-plan month and the paycheck totals keep working on the whole
   month, so a filter can never silently skip items from the plan.
+- **Local sign-in (no Google needed) with admin approval.** The sign-in page
+  has an **email & password** form and a **Create a local account** form for
+  people without a Google account (or for testing). Local sign-ups start
+  **inactive** and wait in **Settings → Local accounts**, where the deployment's
+  admin account can **Approve** (they can sign in immediately, get their own
+  page, and can be invited to shared pages by email like anyone else) or
+  **Reject** (the request is removed). Only the admin sees that queue — the
+  server gates it, and the page hides it for everyone else. Duplicate emails,
+  weak passwords and take-overs of Google-only accounts are blocked.
 - **The planners never show stale data.** Switching to the Paycheck Planner
   or the Event Planner re-renders them (like Reports), and adding/deleting an
   event refreshes every surface at once — no more "I added it but don't see

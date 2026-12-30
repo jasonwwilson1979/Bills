@@ -1,11 +1,15 @@
 import datetime
 import json
+import logging
 import re
 
 from django.conf import settings
-from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model, login as auth_login
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.password_validation import validate_password
+from django.contrib import messages
 from django.core.validators import validate_email
+from django.core.exceptions import ValidationError
 from django.http import HttpResponseBadRequest, HttpResponseNotFound, JsonResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
@@ -14,12 +18,14 @@ from django.views.decorators.http import require_http_methods
 
 from .models import ChatConversation, ChatMessage, ChatParticipant, ChatRead, Membership, PendingInvite, UserData
 
+logger = logging.getLogger(__name__)
+
 MAX_STATE_BYTES = 5 * 1024 * 1024  # 5 MB is plenty for thousands of bills
 
 # Shown in Settings → App Customization so you can always tell which build of
 # the app a browser is running. Bump on every change (minor for features,
 # patch for fixes) — the user checks this to confirm they got an update.
-BILLFLOW_VERSION = '2.1.3'
+BILLFLOW_VERSION = '2.2.0'
 
 
 def _user_data(user):
@@ -61,6 +67,7 @@ def home(request):
         'owner_name': owner_name,
         'role': role,
         'readOnly': role == 'viewer',
+        'is_admin': _is_admin_user(request.user),
         'my_pages': [
             {'id': 'mine', 'name': 'My BillFlow', 'active': owner == request.user},
         ] + [
@@ -73,7 +80,8 @@ def home(request):
     }
     sharing_json = json.dumps(
         {'viewing_shared': sharing['viewing_shared'], 'owner_name': owner_name,
-         'owner_id': owner.id, 'role': role, 'readOnly': sharing['readOnly']},
+         'owner_id': owner.id, 'role': role, 'readOnly': sharing['readOnly'],
+         'is_admin': sharing['is_admin']},
         separators=(',', ':')).replace('<', '\\u003c')
 
     return render(request, 'tracker/app.html', {
@@ -179,10 +187,127 @@ def api_state(request):
 
 
 def login_view(request):
-    """Styled sign-in page offering Google authentication."""
+    """Styled sign-in page offering Google authentication and a local
+    (email + password) sign-in / sign-up for people without a Google
+    account. Sign-ups wait for admin approval before they can sign in."""
     if request.user.is_authenticated:
         return redirect('home')
-    return render(request, 'account/login.html', {'google_ready': _google_ready()})
+    return render(request, 'account/login.html', {
+        'google_ready': _google_ready(),
+        'show_signup': request.GET.get('signup') == '1',
+    })
+
+
+def _flash(request, level, text):
+    messages.add_message(request, level, text)
+    return redirect('login_page')
+
+
+def local_signup(request):
+    """Create a local (email + password) account. It starts INACTIVE and
+    waits in the admin's Settings → Local accounts queue until approved."""
+    if request.method != 'POST':
+        return redirect('login')
+    email = (request.POST.get('email') or '').strip().lower()
+    password = request.POST.get('password') or ''
+    confirm = request.POST.get('confirm') or ''
+    name = (request.POST.get('name') or '').strip()[:60]
+    if not email or not password:
+        return _flash(request, messages.ERROR, 'Enter an email and a password.')
+    try:
+        validate_email(email)
+    except ValidationError:
+        return _flash(request, messages.ERROR, 'That does not look like a valid email address.')
+    if password != confirm:
+        return _flash(request, messages.ERROR, 'The two passwords do not match.')
+    User = get_user_model()
+    existing = User.objects.filter(email__iexact=email).first()
+    if existing is not None:
+        if not existing.has_usable_password():
+            return _flash(request, messages.ERROR, 'An account with that email already signs in with Google — use the Continue with Google button.')
+        return _flash(request, messages.ERROR, 'An account with that email already exists.')
+    try:
+        validate_password(password)
+    except ValidationError as exc:
+        return _flash(request, messages.ERROR, ' '.join(exc.messages) or 'That password is not strong enough.')
+    # Username: the email itself, de-duplicated if already taken.
+    username = email
+    suffix = 1
+    while User.objects.filter(username__iexact=username).exists():
+        suffix += 1
+        username = f'{email}.{suffix}'
+    user = User.objects.create_user(
+        username=username, email=email, password=password,
+        first_name=name, is_active=False)  # inactive until an admin approves
+    logger.info('[BillFlow] local sign-up %s created — waiting for approval', email)
+    return _flash(request, messages.SUCCESS,
+                  f'Account created for {email}. It is waiting for an admin to approve it — '
+                  'you will be able to sign in once that is done.')
+
+
+def local_login(request):
+    """Email + password sign-in for approved local accounts. The standard
+    login signal still runs (share invites activate, admin access ensured)."""
+    if request.method != 'POST':
+        return redirect('login')
+    email = (request.POST.get('email') or '').strip().lower()
+    password = request.POST.get('password') or ''
+    User = get_user_model()
+    user = User.objects.filter(email__iexact=email).first() if email else None
+    if user is None or not user.has_usable_password() or not user.check_password(password):
+        return _flash(request, messages.ERROR, 'Invalid email or password.')
+    if not user.is_active:
+        return _flash(request, messages.ERROR, 'This account is waiting for an admin to approve it.')
+    # Two auth backends are configured, so login() needs the backend spelled out.
+    user.backend = 'django.contrib.auth.backends.ModelBackend'
+    auth_login(request, user)
+    return redirect('home')
+
+
+def _is_admin_user(user):
+    """Who can approve local sign-ups: the deployment's admin account(s)
+    (the same is_staff/is_superuser flag the ensure-admin system grants)."""
+    return bool(user.is_authenticated and (user.is_staff or user.is_superuser))
+
+
+def _pending_account_dict(u):
+    return {
+        'id': u.pk,
+        'email': u.email or '',
+        'name': (u.get_full_name() or u.username or '')[:60],
+        'joined': u.date_joined.strftime('%b %d, %Y'),
+    }
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def api_local_accounts(request):
+    """Admin queue of local (email + password) sign-ups awaiting approval."""
+    if not _is_admin_user(request.user):
+        return JsonResponse({'error': 'Admin access required.'}, status=403)
+    User = get_user_model()
+    if request.method == 'GET':
+        pending = User.objects.filter(is_active=False).order_by('pk')
+        return JsonResponse({'pending': [_pending_account_dict(u) for u in pending]})
+    payload = _json_body(request)
+    if payload is None:
+        return HttpResponseBadRequest('Invalid JSON')
+    user = User.objects.filter(pk=payload.get('id'), is_active=False).first()
+    if user is None:
+        return HttpResponseNotFound('No pending account with that id')
+    action = str(payload.get('action') or '')
+    if action == 'approve':
+        user.is_active = True
+        user.save(update_fields=['is_active'])
+        logger.info('[BillFlow] local account %s approved by %s',
+                    user.email or user.username, request.user.email)
+        return JsonResponse({'ok': True})
+    if action == 'reject':
+        logger.info('[BillFlow] local sign-up %s rejected by %s',
+                    user.email or user.username, request.user.email)
+        user.delete()
+        return JsonResponse({'ok': True})
+    return HttpResponseBadRequest('Unknown action')
 
 
 def _resolve_active_page(request):

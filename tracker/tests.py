@@ -1754,3 +1754,135 @@ class ChatApiTests(TestCase):
         r = self.client.delete('/api/chat/', data=json.dumps({'id': 999999}),
                                content_type='application/json')
         self.assertEqual(r.status_code, 404)
+
+
+class LocalAuthTests(TestCase):
+    """Local (email + password) sign-in with admin approval: sign-ups start
+    inactive, wait in the admin's Settings queue, and only approved accounts
+    can sign in. The admin is the deployment's admin account (the same
+    is_staff/is_superuser flag the ensure-admin system grants — the owner's
+    own account on a self-hosted instance)."""
+
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username='jason', email='jason@example.com', password='pw123456789')
+        self.admin.is_staff = True
+        self.admin.is_superuser = True
+        self.admin.save()
+
+    def _signup(self, email='tester@example.com', password='Str0ngPass!42', name='Tester'):
+        self.client.logout()
+        return self.client.post('/local/signup/', {
+            'email': email, 'password': password, 'confirm': password, 'name': name})
+
+    def test_signup_creates_inactive_account_awaiting_approval(self):
+        r = self._signup()
+        self.assertEqual(r.status_code, 302)
+        u = User.objects.get(email__iexact='tester@example.com')
+        self.assertFalse(u.is_active)
+        self.assertTrue(u.check_password('Str0ngPass!42'))
+
+    def test_pending_account_cannot_sign_in(self):
+        self._signup()
+        r = self.client.post('/local/login/', {
+            'email': 'tester@example.com', 'password': 'Str0ngPass!42'}, follow=True)
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.assertContains(r, 'waiting for an admin to approve')
+
+    def test_wrong_password_rejected(self):
+        self._signup()
+        pending = User.objects.get(email__iexact='tester@example.com')
+        pending.is_active = True
+        pending.save()
+        r = self.client.post('/local/login/', {
+            'email': 'tester@example.com', 'password': 'wrong-password'}, follow=True)
+        self.assertNotIn('_auth_user_id', self.client.session)
+        self.assertContains(r, 'Invalid email or password.')
+
+    def test_admin_sees_and_approves_pending_account(self):
+        self._signup()
+        pending = User.objects.get(email__iexact='tester@example.com')
+        self.client.force_login(self.admin)
+        r = self.client.get('/api/local-accounts/')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['pending'][0]['email'], 'tester@example.com')
+        r = self.client.post('/api/local-accounts/', data=json.dumps(
+            {'id': pending.pk, 'action': 'approve'}), content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        pending.refresh_from_db()
+        self.assertTrue(pending.is_active)
+
+    def test_reject_deletes_the_request(self):
+        self._signup()
+        pending = User.objects.get(email__iexact='tester@example.com')
+        self.client.force_login(self.admin)
+        r = self.client.post('/api/local-accounts/', data=json.dumps(
+            {'id': pending.pk, 'action': 'reject'}), content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        self.assertFalse(User.objects.filter(pk=pending.pk).exists())
+
+    def test_non_admin_cannot_touch_the_queue(self):
+        self._signup()
+        User.objects.filter(email__iexact='tester@example.com').update(is_active=True)
+        member = User.objects.get(email__iexact='tester@example.com')
+        self.client.force_login(member)
+        self.assertEqual(self.client.get('/api/local-accounts/').status_code, 403)
+        r = self.client.post('/api/local-accounts/', data=json.dumps(
+            {'id': member.pk, 'action': 'approve'}), content_type='application/json')
+        self.assertEqual(r.status_code, 403)
+
+    def test_approved_local_account_can_sign_in_and_get_own_page(self):
+        self._signup()
+        User.objects.filter(email__iexact='tester@example.com').update(is_active=True)
+        r = self.client.post('/local/login/', {
+            'email': 'tester@example.com', 'password': 'Str0ngPass!42'}, follow=True)
+        self.assertIn('_auth_user_id', self.client.session)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'page-dashboard')
+
+    def test_duplicate_email_signup_is_blocked(self):
+        self._signup()
+        r = self._signup(email='tester@example.com')
+        self.assertEqual(r.status_code, 302)
+        self.assertEqual(User.objects.filter(email__iexact='tester@example.com').count(), 1)
+
+    def test_signup_with_existing_google_email_is_blocked(self):
+        # A Google-only account has no usable password — a local signup for
+        # the same email must not silently attach one (take-over risk).
+        google_user = User.objects.create_user(username='goog', email='goog@example.com')
+        google_user.set_unusable_password()
+        google_user.save()
+        r = self._signup(email='goog@example.com')
+        self.assertEqual(r.status_code, 302)
+        goog = User.objects.get(email__iexact='goog@example.com')
+        self.assertFalse(goog.has_usable_password())
+
+    def test_weak_password_rejected(self):
+        r = self._signup(password='password', name='Weak')
+        self.assertEqual(r.status_code, 302)
+        self.assertFalse(User.objects.filter(email__iexact='tester@example.com').exists())
+
+    def test_login_page_shows_local_forms(self):
+        self.client.logout()
+        body = self.client.get('/accounts/login/').content.decode()
+        self.assertIn('/local/login/', body)
+        self.assertIn('/accounts/login/?signup=1', body)
+        self.assertIn('fa-dollar-sign', body)
+        self.assertIn('favicon.svg', body)
+        signup_body = self.client.get('/accounts/login/?signup=1').content.decode()
+        self.assertIn('/local/signup/', signup_body)
+        self.assertIn('Create account', signup_body)
+
+    def test_spa_queue_visibility_follows_admin_flag(self):
+        """The Settings queue is server-gated: the SPA only receives
+        is_admin=true for admins, so the section stays hidden for everyone
+        else even though its markup exists in the page."""
+        self._signup()
+        User.objects.filter(email__iexact='tester@example.com').update(is_active=True)
+        member = User.objects.get(email__iexact='tester@example.com')
+        self.client.force_login(member)
+        self.assertIn('"is_admin":false', self.client.get('/').content.decode())
+        self.client.force_login(self.admin)
+        admin_body = self.client.get('/').content.decode()
+        self.assertIn('"is_admin":true', admin_body)
+        self.assertIn('id="localAccountsSection"', admin_body)

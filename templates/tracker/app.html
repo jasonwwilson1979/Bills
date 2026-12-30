@@ -1123,6 +1123,11 @@
                             <span style="font-size:13px;font-weight:700;color:var(--accent-blue);background:rgba(59,130,246,0.12);padding:4px 12px;border-radius:6px;">v{{ app_version }}</span>
                         </div>
                     </div>
+                    <div class="settings-section" id="localAccountsSection" style="display:none;">
+                        <h3 class="settings-section-title">Local accounts</h3>
+                        <p style="font-size:12px;color:var(--text-muted);margin:-4px 0 10px;">People who signed up with email &amp; password. Approve to let them sign in — reject to remove the request.</p>
+                        <div id="localAccountsList"><p style="color:var(--text-muted);font-size:13px;">Loading…</p></div>
+                    </div>
                     <div class="settings-section"><h3 class="settings-section-title">Theme & Colors</h3>
                         <div class="setting-row">
                             <div class="setting-info"><h4>Theme Preset</h4><p>Choose a color theme for your app</p></div>
@@ -1948,6 +1953,43 @@
             bfState.brandEmoji = '';
             saveData(); applyBrand();
             showToast('Back to the default icon.', 'info');
+        }
+
+        // ============ LOCAL ACCOUNTS (admin approval queue) ============
+        // Local (email + password) sign-ups land here inactive. The admin
+        // (the account the ensure-admin system flags) approves them in
+        // Settings; approving flips the account active so its owner can sign in.
+        let localAccountsLoaded = false;
+        function loadLocalAccounts(force) {
+            const section = document.getElementById('localAccountsSection');
+            if (!section) return;
+            const isAdmin = BF_BOOTSTRAP.sharing && BF_BOOTSTRAP.sharing.is_admin;
+            if (!isAdmin) { section.style.display = 'none'; return; }
+            section.style.display = '';
+            if (localAccountsLoaded && !force) return;
+            fetch('/api/local-accounts/', { headers: { 'X-CSRFToken': getCookie('csrftoken') } })
+                .then(r => r.json())
+                .then(d => { localAccountsLoaded = true; renderLocalAccounts((d && d.pending) || []); })
+                .catch(() => { const el = document.getElementById('localAccountsList'); if (el) el.innerHTML = '<p style="color:var(--accent-red);font-size:13px;">Could not load local accounts.</p>'; });
+        }
+        function renderLocalAccounts(pending) {
+            const el = document.getElementById('localAccountsList');
+            if (!el) return;
+            el.innerHTML = pending.length ? pending.map(u => `<div class="setting-row" style="align-items:center;"><div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(u.email)}</h4><p>${bfEscapeHtml(u.name || 'No name given')} · requested ${bfEscapeHtml(u.joined)}</p></div><div style="display:flex;gap:8px;flex-shrink:0;"><button class="btn btn-pay btn-sm" onclick="localAccountAction(${u.id},'approve')"><i class="fas fa-check"></i> Approve</button><button class="btn btn-secondary btn-sm" onclick="localAccountAction(${u.id},'reject')"><i class="fas fa-xmark"></i> Reject</button></div></div>`).join('')
+                : '<p style="color:var(--text-muted);font-size:13px;">No pending local accounts. New email &amp; password sign-ups appear here for approval.</p>';
+        }
+        function localAccountAction(id, action) {
+            if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
+            fetch('/api/local-accounts/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+                body: JSON.stringify({ id: id, action: action })
+            }).then(r => r.json().then(d => ({ ok: r.ok, d: d }))).then(({ ok, d }) => {
+                if (!ok) { showToast((d && d.error) || 'Could not update that account.', 'error'); return; }
+                showToast(action === 'approve' ? 'Account approved — they can sign in now.' : 'Sign-up request rejected.', 'success');
+                localAccountsLoaded = false;
+                loadLocalAccounts(true);
+            }).catch(() => showToast('Could not update that account.', 'error'));
         }
 
         function getBudgets() {
@@ -3154,7 +3196,7 @@
         // Pages whose content depends on live data re-render on switch, so a
         // view never shows stale numbers (Reports showed zeros, the paycheck
         // planner missed newly added events).
-        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); if (p === 'reports') renderReports(currentReportView); if (p === 'plan') renderPlan(); if (p === 'events') renderEvents(); chatSwitchHook(p); window.scrollTo(0, 0); }
+        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); if (p === 'reports') renderReports(currentReportView); if (p === 'plan') renderPlan(); if (p === 'events') renderEvents(); if (p === 'settings') loadLocalAccounts(); chatSwitchHook(p); window.scrollTo(0, 0); }
         function toggleSidebar() { document.getElementById('sidebar').classList.toggle('open'); }
         function filterBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderDashboardBills(); }
         function filterAllBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderAllBills(); }
