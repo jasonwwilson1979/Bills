@@ -522,6 +522,40 @@ class PaycheckPlanTests(TestCase):
         # A flat amount is stored as-is (the client migrates it on load).
         self.assertEqual(plans[1]['allocations'], {'1': 75.0})
 
+    def test_events_and_brand_roundtrip(self):
+        """The Event Planner's events (and the custom app icon/emoji) are part
+        of the saved state document: validated, round-tripped through the API,
+        and preserved when a payload omits them."""
+        doc = {'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
+               'events': [
+                   {'id': 5, 'title': "Mom's Birthday", 'person': 'Mom', 'type': 'birthday',
+                    'date': '1970-03-14', 'budget': 120.5, 'yearly': True, 'notes': 'gift ideas'},
+                   {'title': 'Hawaii trip', 'type': 'trip', 'date': '2027-06-01', 'budget': 2000},
+               ],
+               'brandIcon': 'data:image/png;base64,AAAA', 'brandEmoji': ''}
+        r = self._put(doc)
+        self.assertEqual(r.status_code, 200)
+        g = self.client.get('/api/state/')
+        data = g.json()['data']
+        self.assertEqual(len(data['events']), 2)
+        self.assertEqual(data['events'][0]['title'], "Mom's Birthday")
+        self.assertEqual(data['events'][0]['type'], 'birthday')
+        self.assertEqual(data['events'][0]['budget'], 120.5)
+        self.assertEqual(data['events'][1]['yearly'], False)
+        self.assertEqual(data['brandIcon'], 'data:image/png;base64,AAAA')
+        # Omitted keys survive; bad payloads are rejected.
+        r = self._put({'appName': 'B2', 'budgets': {}, 'bills': [], 'accounts': []})
+        self.assertEqual(r.status_code, 200)
+        g = self.client.get('/api/state/')
+        self.assertEqual(len(g.json()['data']['events']), 2)
+        self.assertEqual(g.json()['data']['brandIcon'], 'data:image/png;base64,AAAA')
+        r = self._put({'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
+                       'events': [{'title': '', 'date': '2027-01-01'}]})
+        self.assertEqual(r.status_code, 400)
+        r = self._put({'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': [],
+                       'events': [{'title': 'X', 'date': 'soon'}]})
+        self.assertEqual(r.status_code, 400)
+
     def test_paycheck_plans_validation_rejects_bad_payloads(self):
         base = {'appName': 'B', 'budgets': {}, 'bills': [], 'accounts': []}
         for bad in ('nope', 12, {'amount': 'rich'}, [{'amount': True}], [{'amount': -5}],
@@ -639,7 +673,7 @@ class TemplateScriptTests(TestCase):
             html = fh.read()
         sections = len(re.findall(r'class="page-section(?: active)?" id="page-', html))
         burgers = len(re.findall(r'class="btn btn-secondary mobile-menu-btn"', html))
-        self.assertEqual(sections, 12, 'unexpected page-section count')
+        self.assertEqual(sections, 13, 'unexpected page-section count')
         self.assertGreaterEqual(burgers, sections,
                                 'some page headers are missing the mobile menu button')
         idx_none = html.find('.mobile-menu-btn { display:none !important; }')
@@ -770,6 +804,52 @@ class TemplateScriptTests(TestCase):
             views = fh.read()
         self.assertIn('BILLFLOW_VERSION = ', views)
         self.assertIn("'app_version': BILLFLOW_VERSION", views)
+
+    def test_reports_render_on_switch_and_use_real_data(self):
+        """Clicking Reports used to show the static zeros until a refresh:
+        switching to the page (and any data change) now re-renders the active
+        report view, and the Overview trend chart uses REAL billed totals for
+        the last six months instead of hard-coded placeholder numbers."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('let currentReportView = \'overview\';',
+                       'currentReportView = view;',
+                       'if (p === \'reports\') renderReports(currentReportView);',
+                       'renderReports(currentReportView); renderEvents();',
+                       'REAL billed totals for the last six months'):
+            self.assertIn(needle, html)
+        # The fake placeholder chart data is gone.
+        self.assertNotIn("const m = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']", html)
+
+    def test_event_planner_exists(self):
+        """A month-by-month Event Planner (the paycheck planner's flow, for
+        people and occasions instead of bills): birthdays/holidays repeat
+        yearly, trips are one-off, every event carries a budget, each month
+        shows its events with countdowns and the month's budgeted total, plus
+        a 'Coming up next' list."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('id="page-events"', 'data-page="events"',
+                       'function eventsGet(', 'function eventOccursIn(', 'function eventDateIn(',
+                       'function eventNextDate(', 'function eventDaysUntil(',
+                       'function eventRenderNav(', 'function eventRenderMonth(',
+                       'function eventRenderUpcoming(', 'function renderEvents(',
+                       'function openEventModal(', 'function saveEvent(', 'function deleteEvent(',
+                       'function eventTypeChanged(', 'const EVENT_TYPES = {',
+                       'id="eventMonthNav"', 'id="eventMonthList"', 'id="eventUpcomingList"',
+                       'id="eventModal"', 'id="eventYearly"',
+                       'budgeted'):
+            self.assertIn(needle, html)
+        # Events flow through backup/restore and clear-data like everything else.
+        for needle in ('events: bfState.events || [],', 'bfState.events = Array.isArray(p.events) ? p.events : [];',
+                       'events: Array.isArray(doc.events) ? doc.events : []', 'bfState.events=[];'):
+            self.assertIn(needle, html)
 
     def test_all_bills_cadence_filter_and_yearly_view_exist(self):
         """All Bills gains a cadence filter (All types / Monthly / Yearly /

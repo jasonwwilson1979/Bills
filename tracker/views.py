@@ -130,6 +130,24 @@ def api_state(request):
             custom_categories = _validate_custom_categories(payload['customCategories'])
         else:
             custom_categories = (existing.data or {}).get('customCategories') if existing else None
+        if 'events' in payload:
+            events = _validate_events(payload['events'])
+        else:
+            # Key omitted (e.g. an older tab) -> keep whatever is stored
+            events = (existing.data or {}).get('events') if existing else None
+        if 'brandIcon' in payload:
+            brand_icon = payload.get('brandIcon')
+        else:
+            brand_icon = (existing.data or {}).get('brandIcon') if existing else ''
+        if not isinstance(brand_icon, str):
+            brand_icon = ''
+        if len(brand_icon) > 400_000:
+            raise ValueError('brand icon is too large (max ~400 KB)')
+        if 'brandEmoji' in payload:
+            brand_emoji = payload.get('brandEmoji')
+        else:
+            brand_emoji = (existing.data or {}).get('brandEmoji') if existing else ''
+        brand_emoji = str(brand_emoji or '')[:8]
     except ValueError as exc:
         return HttpResponseBadRequest(str(exc))
 
@@ -140,6 +158,9 @@ def api_state(request):
         'accounts': accounts,
         'paycheckPlans': plans,
         'customCategories': custom_categories,
+        'events': events,
+        'brandIcon': brand_icon,
+        'brandEmoji': brand_emoji,
     }
     obj, _created = UserData.objects.get_or_create(user=owner, defaults={'data': doc})
     if obj.data != doc:
@@ -248,6 +269,49 @@ def _validate_paycheck_plans(raw):
     if len(raw) > 50:
         raise ValueError('Too many paycheck plans (max 50)')
     return [_validate_plan_item(item) for item in raw]
+
+
+def _validate_events(raw):
+    """Validate the events list (Event Planner: birthdays, holidays, trips).
+    Returns a cleaned list or raises ValueError."""
+    if raw is None:
+        return None
+    if not isinstance(raw, list):
+        raise ValueError('events must be a list')
+    if len(raw) > 500:
+        raise ValueError('Too many events (max 500)')
+    clean = []
+    for raw_event in raw:
+        if not isinstance(raw_event, dict):
+            raise ValueError('each event must be an object')
+        title = str(raw_event.get('title') or '').strip()[:80]
+        if not title:
+            raise ValueError('event title must not be empty')
+        date = str(raw_event.get('date') or '')[:10]
+        try:
+            datetime.date.fromisoformat(date)
+        except ValueError:
+            raise ValueError('event date must be a YYYY-MM-DD date')
+        etype = str(raw_event.get('type') or 'other')[:20]
+        if etype not in ('birthday', 'holiday', 'trip', 'other'):
+            etype = 'other'
+        budget = raw_event.get('budget', 0)
+        if isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget < 0 or budget > 1_000_000:
+            raise ValueError('event budget must be a number between 0 and 1,000,000')
+        event = {
+            'title': title,
+            'person': str(raw_event.get('person') or '')[:60],
+            'type': etype,
+            'date': date,
+            'budget': round(float(budget), 2),
+            'yearly': bool(raw_event.get('yearly')),
+            'notes': str(raw_event.get('notes') or '')[:300],
+        }
+        eid = raw_event.get('id')
+        if isinstance(eid, int) and 0 < eid < 2_147_483_647:
+            event['id'] = eid
+        clean.append(event)
+    return clean
 
 
 def _validate_custom_categories(raw):

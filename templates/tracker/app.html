@@ -782,6 +782,7 @@
                 <div class="nav-item" data-page="reports" onclick="switchPage('reports')"><i class="fas fa-chart-bar"></i> Reports</div>
                 <div class="nav-item" data-page="forecast" onclick="switchPage('forecast')"><i class="fas fa-binoculars"></i> Forecast</div>
                 <div class="nav-item" data-page="plan" onclick="switchPage('plan')"><i class="fas fa-wallet"></i> Paycheck Plan</div>
+                <div class="nav-item" data-page="events" onclick="switchPage('events')"><i class="fas fa-gift"></i> Event Planner</div>
             </div>
             <div class="nav-section">
                 <div class="nav-section-title">System</div>
@@ -1003,6 +1004,18 @@
                     <div id="planMonthSummary" style="margin-top:12px;font-size:12.5px;color:var(--text-muted);"></div>
                 </div></div>
                 <div class="card"><div class="card-header"><h3 class="card-title">This paycheck's plan</h3></div><div class="card-body" id="planPayList"></div></div>
+            </div>
+
+            <!-- EVENT PLANNER -->
+            <div class="page-section" id="page-events">
+                <div class="page-header"><div><h1 class="page-title">🎉 Event Planner</h1><p class="page-subtitle">Plan holidays, birthdays and trips — budget for each one, month by month.</p></div><div class="header-actions"><button class="btn btn-secondary mobile-menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button><button class="btn btn-primary" onclick="openEventModal()"><i class="fas fa-plus"></i> Add Event</button></div></div>
+                <div class="card"><div class="card-body">
+                    <div id="eventMonthNav" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;"></div>
+                    <p style="font-size:12px;color:var(--text-muted);margin:-6px 0 12px;">Birthdays and holidays repeat every year; trips are one-off. Every event carries a budget so you can see what each month of celebrations costs.</p>
+                    <div id="eventMonthSummary" style="margin-bottom:14px;font-size:12.5px;color:var(--text-muted);"></div>
+                    <div id="eventMonthList"></div>
+                </div></div>
+                <div class="card"><div class="card-header"><h3 class="card-title">Coming up next</h3></div><div class="card-body" id="eventUpcomingList"></div></div>
             </div>
 
             <!-- DEBTS -->
@@ -1374,6 +1387,30 @@
                 </div>
             </div>
             <div class="modal-footer"><button class="btn btn-secondary" onclick="closeDepositModal()">Cancel</button><button class="btn btn-pay" onclick="recordDeposit()"><i class="fas fa-check"></i> Add Deposit</button></div>
+        </div>
+    </div>
+
+    <!-- EVENT MODAL -->
+    <div class="modal-overlay" id="eventModal">
+        <div class="modal" style="width:460px;">
+            <div class="modal-header"><h3 class="modal-title" id="eventModalTitle"><i class="fas fa-gift" style="color:var(--accent-purple);margin-right:8px;"></i>Add Event</h3><button class="modal-close" onclick="closeEventModal()"><i class="fas fa-times"></i></button></div>
+            <div class="modal-body">
+                <div class="form-group"><label class="form-label">Event</label><input type="text" class="form-input" id="eventTitle" maxlength="60" placeholder="e.g., Mom's Birthday, Christmas, Hawaii trip"></div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label">Who (optional)</label><input type="text" class="form-input" id="eventPerson" maxlength="40" placeholder="e.g., Mom"></div>
+                    <div class="form-group"><label class="form-label">Type</label><select class="form-select" id="eventType" onchange="eventTypeChanged()"><option value="birthday">🎂 Birthday</option><option value="holiday">🎄 Holiday</option><option value="trip">✈️ Trip</option><option value="other">📅 Other</option></select></div>
+                </div>
+                <div class="form-row">
+                    <div class="form-group"><label class="form-label">Date</label><input type="date" class="form-input" id="eventDate"></div>
+                    <div class="form-group"><label class="form-label">Budget ($)</label><input type="number" class="form-input" id="eventBudget" placeholder="0.00" step="0.01" min="0"></div>
+                </div>
+                <label style="display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-secondary);cursor:pointer;margin-top:4px;">
+                    <input type="checkbox" id="eventYearly" style="accent-color:var(--accent-blue);width:15px;height:15px;">
+                    <span>Repeats every year on this date (birthdays &amp; holidays)</span>
+                </label>
+                <div class="form-group" style="margin-top:12px;"><label class="form-label">Notes (optional)</label><input type="text" class="form-input" id="eventNotes" maxlength="200" placeholder="Gift ideas, bookings…"></div>
+            </div>
+            <div class="modal-footer"><button class="btn btn-secondary" onclick="closeEventModal()">Cancel</button><button class="btn btn-pay" onclick="saveEvent()"><i class="fas fa-check"></i> Save Event</button></div>
         </div>
     </div>
 
@@ -1966,6 +2003,7 @@
         function renderAll() {
             renderDashboardBills(); renderAllBills(); renderTimeline(); renderBarChart(); renderDonutChart();
             renderCalendar(); renderBudget(); renderForecast(); renderAccounts(); renderSavingsCalc(); renderDebts(); renderPlan();
+            renderReports(currentReportView); renderEvents();
             updateStats(); updateBadge(); updateBulkBar(); initMonthNavigator(); applyBrand();
         }
 
@@ -3110,7 +3148,7 @@
         }
 
         // NAVIGATION
-        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); chatSwitchHook(p); window.scrollTo(0, 0); }
+        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); if (p === 'reports') renderReports(currentReportView); chatSwitchHook(p); window.scrollTo(0, 0); }
         function toggleSidebar() { document.getElementById('sidebar').classList.toggle('open'); }
         function filterBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderDashboardBills(); }
         function filterAllBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderAllBills(); }
@@ -3337,7 +3375,7 @@
             const blob=new Blob([csv],{type:'text/csv'}),url=URL.createObjectURL(blob),a=document.createElement('a');
             a.href=url;a.download=`billflow_${new Date().toISOString().split('T')[0]}.csv`;a.click();URL.revokeObjectURL(url);showToast('Exported!','success');
         }
-        function clearAllData() { if(confirm('Delete ALL data permanently?')){bills=[];accounts=[];selectedBillIds.clear();savingsSelectedIds.clear();if(bfState){bfState.paycheckPlans=[];bfState.activePaycheckPlanId=null;bfState.customCategories={};}saveData();refreshCustomCategories();refreshCategoryOptions();renderCustomCatsList();renderAll();setAppName('BillFlow');showToast('All data cleared.','info');} }
+        function clearAllData() { if(confirm('Delete ALL data permanently?')){bills=[];accounts=[];selectedBillIds.clear();savingsSelectedIds.clear();if(bfState){bfState.paycheckPlans=[];bfState.activePaycheckPlanId=null;bfState.customCategories={};bfState.events=[];bfState.brandIcon='';bfState.brandEmoji='';}saveData();refreshCustomCategories();refreshCategoryOptions();renderCustomCatsList();renderAll();setAppName('BillFlow');showToast('All data cleared.','info');} }
 
         // ============ BACKUP & RESTORE (full JSON snapshot) ============
         const BF_BACKUP_VERSION = 1;
@@ -3358,6 +3396,9 @@
                     paycheckPlans: bfState.paycheckPlans || [],
                     activePaycheckPlanId: bfState.activePaycheckPlanId || null,
                     customCategories: bfState.customCategories || {},
+                    events: bfState.events || [],
+                    brandIcon: bfState.brandIcon || '',
+                    brandEmoji: bfState.brandEmoji || '',
                 },
             };
             const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -3448,6 +3489,9 @@
                 paycheckPlans: plans,
                 activePaycheckPlanId: doc.activePaycheckPlanId || (plans.length ? plans[0].id : null),
                 customCategories: (doc.customCategories && typeof doc.customCategories === 'object' && !Array.isArray(doc.customCategories)) ? doc.customCategories : {},
+                events: Array.isArray(doc.events) ? doc.events : [],
+                brandIcon: typeof doc.brandIcon === 'string' ? doc.brandIcon : '',
+                brandEmoji: typeof doc.brandEmoji === 'string' ? doc.brandEmoji : '',
             };
         }
 
@@ -3465,6 +3509,9 @@
             bfState.paycheckPlans = p.paycheckPlans;
             bfState.activePaycheckPlanId = p.activePaycheckPlanId;
             bfState.customCategories = p.customCategories;
+            bfState.events = Array.isArray(p.events) ? p.events : [];
+            bfState.brandIcon = typeof p.brandIcon === 'string' ? p.brandIcon : '';
+            bfState.brandEmoji = typeof p.brandEmoji === 'string' ? p.brandEmoji : '';
             selectedBillIds.clear();
             savingsSelectedIds.clear();
             setAppName(p.appName);
@@ -4490,6 +4537,185 @@
         }
         function renderPlan() { planRenderTabs(); planRenderLists(); }
 
+        // ============ EVENT PLANNER (holidays, birthdays, trips) ============
+        // The people-and-occasions cousin of the paycheck planner: a month
+        // navigator shows what is coming, every event carries a budget, and
+        // yearly events (birthdays, holidays) repeat on their month/day while
+        // trips stay one-off. Everything saves with the account and stays
+        // editable — the same flow as the paycheck planner.
+        let eventViewDate = new Date();
+        let editingEventId = null;
+        const EVENT_TYPES = {
+            birthday: { label: 'Birthday', icon: 'fa-cake-candles', color: '#f472b6' },
+            holiday: { label: 'Holiday', icon: 'fa-gift', color: '#34d399' },
+            trip: { label: 'Trip', icon: 'fa-plane', color: '#38bdf8' },
+            other: { label: 'Other', icon: 'fa-calendar-day', color: '#a78bfa' },
+        };
+        function eventsGet() {
+            ensureState();
+            if (!Array.isArray(bfState.events)) bfState.events = [];
+            return bfState.events;
+        }
+        // Does the event have an occurrence in this month? Yearly events do in
+        // their anchor month (any year); one-off events only in their exact one.
+        function eventOccursIn(e, y, m) {
+            const d = e.date ? new Date(e.date + 'T00:00:00') : null;
+            if (!d || isNaN(d.getTime())) return false;
+            if (e.yearly) return d.getMonth() === m;
+            return d.getFullYear() === y && d.getMonth() === m;
+        }
+        // The occurrence's date as shown in the given month (yearly events
+        // keep their day-of-month, clamped to short months).
+        function eventDateIn(e, y, m) {
+            const d = e.date ? new Date(e.date + 'T00:00:00') : null;
+            if (!d || isNaN(d.getTime())) return '';
+            if (!e.yearly) return e.date;
+            const last = new Date(y, m + 1, 0).getDate();
+            return y + '-' + String(m + 1).padStart(2, '0') + '-' + String(Math.min(d.getDate(), last)).padStart(2, '0');
+        }
+        // The next occurrence from today — yearly events roll into next year
+        // once this year's date has passed. Empty when a one-off is over.
+        function eventNextDate(e) {
+            const d = e.date ? new Date(e.date + 'T00:00:00') : null;
+            if (!d || isNaN(d.getTime())) return '';
+            const today = new Date(); today.setHours(0, 0, 0, 0);
+            if (!e.yearly) return e.date < bfIsoDate(today) ? '' : e.date;
+            for (let i = 0; i < 2; i++) {
+                const y = today.getFullYear() + i;
+                const occ = eventDateIn(e, y, d.getMonth());
+                if (occ && occ >= bfIsoDate(today)) return occ;
+            }
+            return '';
+        }
+        function eventDaysUntil(iso) {
+            if (!iso) return null;
+            const t = new Date(); t.setHours(0, 0, 0, 0);
+            const d = new Date(iso + 'T00:00:00');
+            if (isNaN(d.getTime())) return null;
+            return Math.round((d - t) / 864e5);
+        }
+        function eventRenderNav() {
+            const el = document.getElementById('eventMonthNav');
+            if (!el) return;
+            const y = eventViewDate.getFullYear(), m = eventViewDate.getMonth();
+            const cy = new Date().getFullYear();
+            const years = [];
+            for (let yy = cy - 1; yy <= cy + 5; yy++) years.push(yy);
+            if (!years.includes(y)) { years.push(y); years.sort((a, b2) => a - b2); }
+            el.innerHTML = `<button class="btn btn-secondary btn-sm" onclick="eventNavShift(-1)" title="Previous month"><i class="fas fa-chevron-left"></i></button>`
+                + `<select class="form-select" style="width:132px;" onchange="eventNavJump()">${monthNames.map((nm, i) => `<option value="${i}"${i === m ? ' selected' : ''}>${nm}</option>`).join('')}</select>`
+                + `<select class="form-select" style="width:100px;" onchange="eventNavJump()">${years.map(yy => `<option value="${yy}"${yy === y ? ' selected' : ''}>${yy}</option>`).join('')}</select>`
+                + `<button class="btn btn-secondary btn-sm" onclick="eventNavShift(1)" title="Next month"><i class="fas fa-chevron-right"></i></button>`
+                + `<button class="btn btn-secondary btn-sm" onclick="eventNavToday()"><i class="fas fa-calendar-day"></i> This month</button>`
+                + `<button class="btn btn-primary btn-sm" onclick="openEventModal()" style="margin-left:auto;"><i class="fas fa-plus"></i> Add Event</button>`;
+        }
+        function eventNavShift(delta) {
+            eventViewDate = new Date(eventViewDate.getFullYear(), eventViewDate.getMonth() + delta, 1);
+            renderEvents();
+        }
+        function eventNavJump() {
+            const nav = document.getElementById('eventMonthNav');
+            const m = nav.querySelector('select:nth-of-type(1)').value;
+            const y = nav.querySelector('select:nth-of-type(2)').value;
+            eventViewDate = new Date(parseInt(y, 10), parseInt(m, 10), 1);
+            renderEvents();
+        }
+        function eventNavToday() { eventViewDate = new Date(); renderEvents(); }
+        function eventRow(e, date) {
+            const t = EVENT_TYPES[e.type] || EVENT_TYPES.other;
+            const days = eventDaysUntil(date);
+            const when = days === null ? '' : days === 0 ? ' · today' : days === 1 ? ' · tomorrow' : days > 1 ? ` · in ${days} days` : ` · ${-days} day${days === -1 ? '' : 's'} ago`;
+            return `<div class="setting-row" style="align-items:center;">`
+                + `<div style="width:40px;height:40px;border-radius:var(--radius-sm);background:${t.color}1f;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas ${t.icon}" style="color:${t.color};"></i></div>`
+                + `<div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(e.title)}${e.person ? ` <span style="color:var(--text-muted);font-weight:400;">· ${bfEscapeHtml(e.person)}</span>` : ''}${e.yearly ? ' <span class="savings-bill-cadence yearly">Yearly</span>' : ''}</h4><p>${formatDate(date)}${when}${e.notes ? ' · ' + bfEscapeHtml(e.notes) : ''}</p></div>`
+                + `<div style="display:flex;gap:8px;align-items:center;flex-shrink:0;"><span style="font-weight:700;color:var(--accent-green);">${e.budget ? formatCurrency(e.budget) : '—'}</span>`
+                + `<button class="btn btn-secondary btn-sm" onclick="openEventModal(${e.id})" title="Edit"><i class="fas fa-pen"></i></button>`
+                + `<button class="btn btn-secondary btn-sm" onclick="deleteEvent(${e.id})" title="Delete"><i class="fas fa-trash"></i></button></div>`
+                + `</div>`;
+        }
+        function eventRenderMonth() {
+            const y = eventViewDate.getFullYear(), m = eventViewDate.getMonth();
+            const rows = eventsGet().filter(e => eventOccursIn(e, y, m))
+                .map(e => ({ e: e, date: eventDateIn(e, y, m) }))
+                .sort((a, b) => (a.date < b.date ? -1 : 1));
+            const list = document.getElementById('eventMonthList');
+            if (list) list.innerHTML = rows.length ? rows.map(r => eventRow(r.e, r.date)).join('')
+                : `<div class="empty-state" style="padding:30px 20px;"><i class="fas fa-gift"></i><h3>No events in ${monthNames[m]} ${y}</h3><p>${eventsGet().length ? 'Use the arrows above to browse other months.' : 'Add a birthday, holiday or trip to start planning.'}</p></div>`;
+            const total = rows.reduce((s, r) => s + (r.e.budget || 0), 0);
+            const sum = document.getElementById('eventMonthSummary');
+            if (sum) sum.innerHTML = rows.length
+                ? `<i class="fas fa-coins" style="color:var(--accent-orange);"></i> ${rows.length} event(s) in ${monthNames[m]} ${y} — <b>${formatCurrency(total)}</b> budgeted`
+                : `Nothing budgeted for ${monthNames[m]} ${y} yet.`;
+        }
+        function eventRenderUpcoming() {
+            const el = document.getElementById('eventUpcomingList');
+            if (!el) return;
+            const rows = eventsGet().map(e => ({ e: e, date: eventNextDate(e) })).filter(r => r.date)
+                .sort((a, b) => (a.date < b.date ? -1 : 1)).slice(0, 6);
+            el.innerHTML = rows.length
+                ? rows.map(r => { const days = eventDaysUntil(r.date); const t = EVENT_TYPES[r.e.type] || EVENT_TYPES.other; return `<div class="setting-row" style="align-items:center;"><div style="width:34px;height:34px;border-radius:var(--radius-sm);background:${t.color}1f;display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas ${t.icon}" style="color:${t.color};font-size:13px;"></i></div><div class="setting-info"><h4 style="font-size:14px;">${bfEscapeHtml(r.e.title)}${r.e.person ? ` <span style="color:var(--text-muted);font-weight:400;">· ${bfEscapeHtml(r.e.person)}</span>` : ''}</h4><p>${formatDate(r.date)} · in ${days} day${days === 1 ? '' : 's'}</p></div><div style="font-weight:700;color:var(--accent-green);flex-shrink:0;">${r.e.budget ? formatCurrency(r.e.budget) : '—'}</div></div>`; }).join('')
+                : '<p style="color:var(--text-muted);font-size:13px;">No upcoming events — add one with the button above.</p>';
+        }
+        function renderEvents() { eventRenderNav(); eventRenderMonth(); eventRenderUpcoming(); }
+        function openEventModal(id) {
+            if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
+            editingEventId = id || null;
+            const e = id ? eventsGet().find(x => x.id === id) : null;
+            document.getElementById('eventModalTitle').innerHTML = `<i class="fas fa-gift" style="color:var(--accent-purple);margin-right:8px;"></i>${e ? 'Edit Event' : 'Add Event'}`;
+            document.getElementById('eventTitle').value = e ? e.title : '';
+            document.getElementById('eventPerson').value = e ? (e.person || '') : '';
+            document.getElementById('eventType').value = e ? (e.type || 'other') : 'other';
+            document.getElementById('eventDate').value = e ? e.date : new Date().toISOString().slice(0, 10);
+            document.getElementById('eventBudget').value = e && e.budget ? e.budget : '';
+            document.getElementById('eventYearly').checked = !!(e && e.yearly);
+            document.getElementById('eventNotes').value = e ? (e.notes || '') : '';
+            eventTypeChanged();
+            document.getElementById('eventModal').classList.add('active');
+        }
+        function closeEventModal() { document.getElementById('eventModal').classList.remove('active'); editingEventId = null; }
+        // Birthdays and holidays repeat yearly by nature — pre-tick the toggle
+        // when their type is picked (it stays user-editable).
+        function eventTypeChanged() {
+            const type = document.getElementById('eventType').value;
+            document.getElementById('eventYearly').checked = type === 'birthday' || type === 'holiday';
+        }
+        function saveEvent() {
+            if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
+            const title = document.getElementById('eventTitle').value.trim();
+            const date = document.getElementById('eventDate').value;
+            if (!title) { showToast('Give the event a name.', 'error'); return; }
+            if (!date) { showToast('Pick a date.', 'error'); return; }
+            const data = {
+                title: title,
+                person: document.getElementById('eventPerson').value.trim(),
+                type: document.getElementById('eventType').value,
+                date: date,
+                budget: Math.round((parseFloat(document.getElementById('eventBudget').value) || 0) * 100) / 100,
+                yearly: document.getElementById('eventYearly').checked,
+                notes: document.getElementById('eventNotes').value.trim(),
+            };
+            const events = eventsGet();
+            if (editingEventId) {
+                const e = events.find(x => x.id === editingEventId);
+                if (e) Object.assign(e, data);
+                showToast('Event updated.', 'success');
+            } else {
+                events.push(Object.assign({ id: Date.now() }, data));
+                showToast('Event added.', 'success');
+            }
+            saveData(); closeEventModal(); renderEvents();
+        }
+        function deleteEvent(id) {
+            if (viewOnlyMode()) { showToast('👁️ View-only access.', 'info'); return; }
+            const events = eventsGet();
+            const e = events.find(x => x.id === id);
+            if (e && confirm(`Delete "${e.title}"?`)) {
+                bfState.events = events.filter(x => x.id !== id);
+                saveData(); renderEvents();
+                showToast('Event deleted.', 'info');
+            }
+        }
+
         // ============ CUSTOM CATEGORIES ============
         function customCats() {
             ensureState();
@@ -5332,7 +5558,9 @@
         }
 
         // REPORTS PAGE
+        let currentReportView = 'overview';   // re-rendered on page switch and data change
         function switchReportView(view, el) {
+            currentReportView = view;
             document.querySelectorAll('.report-view').forEach(v => v.style.display = 'none');
             document.getElementById(`report${view.charAt(0).toUpperCase() + view.slice(1)}`).style.display = 'block';
             document.querySelectorAll('.header-actions .filter-tab').forEach(t => t.classList.remove('active'));
@@ -5379,10 +5607,18 @@
                 return `<div class="budget-item clickable" data-cat="${bfEscapeHtml(cat)}" onclick="openCategoryBills(this.dataset.cat)" title="Show bills in this category"><div class="budget-color" style="background:${colorMap[cfg.color]}"></div><div class="budget-info"><h4>${cfg.label}</h4><p>${((amt / total) * 100).toFixed(1)}%</p></div><div class="budget-amount">${formatCurrency(amt)}</div></div>`;
             }).join('');
 
-            // Bar chart
+            // Bar chart — REAL billed totals for the last six months (the old
+            // hard-coded Jul–Dec figures never matched anything).
             const c = document.getElementById('reportBarChart');
-            const m = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], v = [2450, 2680, 2320, 2890, 2750, 2847], mx = Math.max(...v);
-            c.innerHTML = m.map((x, i) => `<div class="bar-group"><div class="bar-value">${formatCurrency(v[i])}</div><div class="bar" style="height:${(v[i] / mx) * 150}px;background:${i === m.length - 1 ? 'var(--gradient-blue)' : 'linear-gradient(135deg,#2a3550,#1e2d4a)'};${i === m.length - 1 ? 'box-shadow:0 0 20px rgba(59,130,246,0.3);' : ''}"></div><div class="bar-label">${x}</div></div>`).join('');
+            const now = new Date();
+            const months = [], values = [];
+            for (let i = 5; i >= 0; i--) {
+                const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+                months.push(monthNames[d.getMonth()].slice(0, 3));
+                values.push(bfBillsInMonth(d.getFullYear(), d.getMonth()).reduce((s, b) => s + (b.amount || 0), 0));
+            }
+            const mx = Math.max(1, ...values);
+            c.innerHTML = months.map((x, i) => `<div class="bar-group"><div class="bar-value">${formatCurrency(values[i])}</div><div class="bar" style="height:${(values[i] / mx) * 150}px;background:${i === months.length - 1 ? 'var(--gradient-blue)' : 'linear-gradient(135deg,#2a3550,#1e2d4a)'};${i === months.length - 1 ? 'box-shadow:0 0 20px rgba(59,130,246,0.3);' : ''}"></div><div class="bar-label">${x}</div></div>`).join('');
         }
 
         function renderReportCategory() {
@@ -5562,7 +5798,7 @@
         document.getElementById('bankImportModal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeBankImportModal();});
         document.getElementById('setBalanceModal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeSetBalanceModal();});
         document.getElementById('budgetEditModal').addEventListener('click',e=>{if(e.target===e.currentTarget)closeBudgetEditModal();});
-        document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();closePaymentModal();closeBulkPaymentModal();closeAccountModal();closeUnpayModal();closeBudgetEditModal();closeDepositModal();closeBankImportModal();closeSetBalanceModal();closeImportPreviewModal();closeImportModal();closeRestoreModal();closeChatPeopleModal();closeBillTagModal();closeCategoryBillsModal();}if(e.key==='n'&&e.ctrlKey){e.preventDefault();openModal();}});
+        document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeModal();closePaymentModal();closeBulkPaymentModal();closeAccountModal();closeUnpayModal();closeBudgetEditModal();closeDepositModal();closeBankImportModal();closeSetBalanceModal();closeImportPreviewModal();closeImportModal();closeRestoreModal();closeChatPeopleModal();closeBillTagModal();closeCategoryBillsModal();closeEventModal();}if(e.key==='n'&&e.ctrlKey){e.preventDefault();openModal();}});
 
         // ============================================================
         // SERVER-SYNCED STATE (replaces the old localStorage store)
@@ -5574,7 +5810,7 @@
         const BF_DEFAULT_BUDGETS = { housing:1500, utilities:350, subscriptions:100, insurance:200, debt:800, food:300, other:250 };
 
         function ensureState() {
-            if (!bfState) bfState = { appName: 'BillFlow', budgets: { ...BF_DEFAULT_BUDGETS }, paycheckPlans: [], customCategories: {} };
+            if (!bfState) bfState = { appName: 'BillFlow', budgets: { ...BF_DEFAULT_BUDGETS }, paycheckPlans: [], customCategories: {}, events: [] };
         }
 
         function pushStateToServer() {

@@ -186,6 +186,18 @@ Notes:
   Nature, rose for Warm, slate for Mono, …) instead of saturated accents on
   the same navy. Moving the darkness slider takes manual control of the
   background again.
+- **Event Planner — the paycheck planner's flow for people and occasions.**
+  A month-by-month planner for **holidays, birthdays and trips**: browse any
+  month (◀ ▶, month/year dropdowns, "This month"), see every event in it with
+  a countdown ("in 12 days"), its **budget**, and the month's budgeted total.
+  Birthdays and holidays repeat **every year** automatically (the type pre-ticks
+  that); trips are one-off. "Coming up next" lists the six nearest events
+  across all months. Everything saves with the account, rides along in
+  backups, and stays editable.
+- **Reports render the moment you open them.** Switching to Reports (or
+  changing any data) refreshes the active report view — no more zeros until a
+  refresh — and the Overview trend chart now shows real billed totals for the
+  last six months instead of hard-coded placeholder numbers.
 
 ## Deploying to an Ubuntu server
 
