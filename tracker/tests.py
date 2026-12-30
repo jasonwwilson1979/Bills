@@ -702,7 +702,7 @@ class TemplateScriptTests(TestCase):
             html = fh.read()
         sections = len(re.findall(r'class="page-section(?: active)?" id="page-', html))
         burgers = len(re.findall(r'class="btn btn-secondary mobile-menu-btn"', html))
-        self.assertEqual(sections, 13, 'unexpected page-section count')
+        self.assertEqual(sections, 14, 'unexpected page-section count')
         self.assertGreaterEqual(burgers, sections,
                                 'some page headers are missing the mobile menu button')
         idx_none = html.find('.mobile-menu-btn { display:none !important; }')
@@ -882,6 +882,29 @@ class TemplateScriptTests(TestCase):
         # Events flow through backup/restore and clear-data like everything else.
         for needle in ('events: bfState.events || [],', 'bfState.events = Array.isArray(p.events) ? p.events : [];',
                        'events: Array.isArray(doc.events) ? doc.events : []', 'bfState.events=[];'):
+            self.assertIn(needle, html)
+
+    def test_updates_and_help_page_exists(self):
+        """A Updates & Help page under System: a per-version changelog (the
+        running version is highlighted from the server-injected value) and
+        illustrated how-to guides for the app's main areas."""
+        from django.conf import settings
+
+        path = os.path.join(str(settings.BASE_DIR), 'templates', 'tracker', 'app.html')
+        with open(path, encoding='utf-8') as fh:
+            html = fh.read()
+        for needle in ('id="page-help"', 'data-page="help"',
+                       'function switchHelpView(', 'function renderHelp(',
+                       'function renderWhatsNew(', 'function renderHowTo(',
+                       'const CHANGELOG = [', 'const HELP_TOPICS = [',
+                       'const HELP_ART = {', "const BF_APP_VERSION = '{{ app_version }}';",
+                       'You are running this',
+                       "art: 'plan'", "art: 'event'", "art: 'import'", "art: 'clock'",
+                       "art: 'filters'", "art: 'savings'", "art: 'shield'", "art: 'theme'",
+                       "if (p === 'help') renderHelp();"):
+            self.assertIn(needle, html)
+        # The changelog documents the recent releases in order.
+        for needle in ("{ version: '2.3.0'", "{ version: '2.2.0'", "{ version: '2.1.0'"):
             self.assertIn(needle, html)
 
     def test_events_fund_from_paychecks_and_show_in_planner(self):

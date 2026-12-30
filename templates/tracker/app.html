@@ -787,6 +787,7 @@
             <div class="nav-section">
                 <div class="nav-section-title">System</div>
                 <div class="nav-item" data-page="chat" onclick="switchPage('chat')"><i class="fas fa-comments"></i> Chat <span class="nav-badge" id="chatBadge" style="display:none;">0</span></div>
+                <div class="nav-item" data-page="help" onclick="switchPage('help')"><i class="fas fa-question-circle"></i> Updates &amp; Help</div>
                 <div class="nav-item" data-page="settings" onclick="switchPage('settings')"><i class="fas fa-cog"></i> Settings</div>
             </div>
             <div class="sidebar-footer">
@@ -1094,6 +1095,22 @@
                         <div class="card-body" id="reportDebtBreakdown"></div>
                     </div>
                 </div>
+            </div>
+
+            <!-- UPDATES & HELP -->
+            <div class="page-section" id="page-help">
+                <div class="page-header">
+                    <div><h1 class="page-title">Updates &amp; Help</h1><p class="page-subtitle">What changed in your BillFlow — and how to use everything.</p></div>
+                    <div class="header-actions">
+                        <button class="btn btn-secondary mobile-menu-btn" onclick="toggleSidebar()"><i class="fas fa-bars"></i></button>
+                        <div class="filter-tabs">
+                            <button class="filter-tab active" onclick="switchHelpView('whatsnew', this)"><i class="fas fa-wand-magic-sparkles"></i> What's new</button>
+                            <button class="filter-tab" onclick="switchHelpView('howto', this)"><i class="fas fa-graduation-cap"></i> How to</button>
+                        </div>
+                    </div>
+                </div>
+                <div id="helpWhatsNew" class="report-view"></div>
+                <div id="helpHowTo" class="report-view" style="display:none;"></div>
             </div>
 
             <!-- SETTINGS -->
@@ -2048,7 +2065,7 @@
         function renderAll() {
             renderDashboardBills(); renderAllBills(); renderTimeline(); renderBarChart(); renderDonutChart();
             renderCalendar(); renderBudget(); renderForecast(); renderAccounts(); renderSavingsCalc(); renderDebts(); renderPlan();
-            renderReports(currentReportView); renderEvents();
+            renderReports(currentReportView); renderEvents(); renderHelp();
             updateStats(); updateBadge(); updateBulkBar(); initMonthNavigator(); applyBrand();
         }
 
@@ -3196,7 +3213,7 @@
         // Pages whose content depends on live data re-render on switch, so a
         // view never shows stale numbers (Reports showed zeros, the paycheck
         // planner missed newly added events).
-        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); if (p === 'reports') renderReports(currentReportView); if (p === 'plan') renderPlan(); if (p === 'events') renderEvents(); if (p === 'settings') loadLocalAccounts(); chatSwitchHook(p); window.scrollTo(0, 0); }
+        function switchPage(p) { document.querySelectorAll('.page-section').forEach(s=>s.classList.remove('active')); document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('active')); document.getElementById(`page-${p}`).classList.add('active'); document.querySelector(`.nav-item[data-page="${p}"]`).classList.add('active'); document.getElementById('sidebar').classList.remove('open'); if (p === 'reports') renderReports(currentReportView); if (p === 'plan') renderPlan(); if (p === 'events') renderEvents(); if (p === 'help') renderHelp(); if (p === 'settings') loadLocalAccounts(); chatSwitchHook(p); window.scrollTo(0, 0); }
         function toggleSidebar() { document.getElementById('sidebar').classList.toggle('open'); }
         function filterBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderDashboardBills(); }
         function filterAllBills(f,el) { currentFilter=f; if(el){el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');} renderAllBills(); }
@@ -3572,6 +3589,258 @@
             closeRestoreModal();
             showToast(`Backup restored — ${p.bills.length} bill${p.bills.length === 1 ? '' : 's'} and ${p.accounts.length} account${p.accounts.length === 1 ? '' : 's'} are back.`, 'success');
         }
+
+        // ============ UPDATES & HELP PAGE ============
+        // The changelog the "What's new" tab shows. Keep it in step with
+        // BILLFLOW_VERSION in tracker/views.py: add an entry whenever the
+        // version is bumped, newest first. The running version comes from the
+        // server so the list can highlight it.
+        const BF_APP_VERSION = '{{ app_version }}';
+        const CHANGELOG = [
+            { version: '2.3.0', tag: 'New', items: [
+                'Updates & Help page — what changed in each version plus step-by-step guides with pictures.',
+            ] },
+            { version: '2.2.0', tag: 'New', items: [
+                'Local sign-in: email & password accounts for people without Google. The admin approves each one in Settings → Local accounts.',
+            ] },
+            { version: '2.1.3', tag: 'New', items: [
+                'Search while planning: find bills and events by name, person, type ("christmas"), amount, date or note.',
+                'The Event Planner has its own search — the month list and Coming up next both filter.',
+            ] },
+            { version: '2.1.2', tag: 'Fixes', items: [
+                'Paychecks and events keep their ids now, so funding an event from a paycheck still works after a reload.',
+                'Event funding targets the month you are looking at — Christmas added in late December funds THIS December.',
+            ] },
+            { version: '2.1.1', tag: 'Fixes', items: [
+                'Pending saves are flushed the moment the page closes, so the last change always reaches the database.',
+            ] },
+            { version: '2.1.0', tag: 'New', items: [
+                'Event Planner: Christmas, birthdays, holidays and trips with budgets and countdowns — funded from your paychecks.',
+                'Events appear in the Paycheck Planner next to your bills and come out of the chosen paycheck on Record.',
+                'Reports render the moment you open them, with real monthly totals instead of placeholder numbers.',
+            ] },
+            { version: '2.0.0', tag: 'New', items: [
+                'Missed payments apply to the unpaid month first — paying next month no longer marks the current month paid too.',
+                'Modern theme palettes, a custom app icon & favicon, and a version badge in Settings.',
+            ] },
+        ];
+
+        // Inline SVG "screenshots" for the how-to cards — small, theme-aware
+        // (CSS variables work inside inline SVG) and dependency-free.
+        const HELP_ART = {
+            plan: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <text x="16" y="24" font-size="12" font-weight="700" fill="var(--text-primary)">‹</text>
+                <text x="150" y="24" font-size="12" font-weight="700" fill="var(--text-primary)" text-anchor="middle">December 2026</text>
+                <text x="324" y="24" font-size="12" font-weight="700" fill="var(--text-primary)" text-anchor="end">›</text>
+                <rect x="16" y="34" width="120" height="12" rx="6" fill="var(--border-color)"/>
+                <rect x="230" y="30" width="94" height="20" rx="10" fill="rgba(59,130,246,0.25)"/>
+                <text x="277" y="44" font-size="10" fill="var(--accent-blue)" text-anchor="middle">Dec 15 ✓</text>
+                <rect x="16" y="56" width="90" height="12" rx="6" fill="var(--border-color)"/>
+                <rect x="230" y="52" width="94" height="20" rx="10" fill="rgba(16,185,129,0.25)"/>
+                <text x="277" y="66" font-size="10" fill="var(--accent-green)" text-anchor="middle">Dec 30 ✓</text>
+                <rect x="16" y="78" width="110" height="12" rx="6" fill="var(--border-color)"/>
+                <text x="277" y="88" font-size="10" fill="var(--text-muted)" text-anchor="middle">pick a paycheck…</text>
+            </svg>`,
+            event: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <circle cx="38" cy="34" r="18" fill="rgba(244,114,182,0.18)"/>
+                <text x="38" y="40" font-size="16" text-anchor="middle">🎂</text>
+                <text x="64" y="30" font-size="12" font-weight="700" fill="var(--text-primary)">Mom's Birthday</text>
+                <text x="64" y="46" font-size="10" fill="var(--text-muted)">Dec 14 · in 10 days · yearly</text>
+                <rect x="64" y="56" width="80" height="20" rx="10" fill="rgba(59,130,246,0.25)"/>
+                <text x="104" y="70" font-size="10" fill="var(--accent-blue)" text-anchor="middle">from Dec 15 ✓</text>
+                <rect x="240" y="24" width="84" height="30" rx="8" fill="rgba(16,185,129,0.15)"/>
+                <text x="282" y="43" font-size="13" font-weight="700" fill="var(--accent-green)" text-anchor="middle">$120</text>
+            </svg>`,
+            import: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <rect x="18" y="22" width="54" height="58" rx="8" fill="var(--bg-card)" stroke="var(--border-color)"/>
+                <text x="45" y="56" font-size="20" text-anchor="middle">📄</text>
+                <text x="92" y="56" font-size="15" fill="var(--accent-blue)">→</text>
+                <rect x="112" y="24" width="212" height="14" rx="7" fill="var(--border-color)"/>
+                <rect x="112" y="44" width="212" height="14" rx="7" fill="var(--border-color)"/>
+                <rect x="112" y="64" width="150" height="14" rx="7" fill="rgba(59,130,246,0.3)"/>
+                <text x="270" y="75" font-size="10" fill="var(--accent-blue)">→ bill</text>
+            </svg>`,
+            clock: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <rect x="24" y="24" width="120" height="52" rx="10" fill="rgba(16,185,129,0.15)"/>
+                <text x="84" y="46" font-size="12" font-weight="700" fill="var(--accent-green)" text-anchor="middle">November</text>
+                <text x="84" y="64" font-size="11" fill="var(--accent-green)" text-anchor="middle">paid ✓ (late)</text>
+                <text x="164" y="54" font-size="15" fill="var(--text-muted)">→</text>
+                <rect x="186" y="24" width="120" height="52" rx="10" fill="rgba(59,130,246,0.15)"/>
+                <text x="246" y="46" font-size="12" font-weight="700" fill="var(--accent-blue)" text-anchor="middle">December</text>
+                <text x="246" y="64" font-size="11" fill="var(--accent-blue)" text-anchor="middle">still open</text>
+            </svg>`,
+            filters: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <rect x="16" y="18" width="46" height="22" rx="11" fill="var(--accent-blue)"/>
+                <text x="39" y="33" font-size="10" fill="#fff" text-anchor="middle">All</text>
+                <rect x="68" y="18" width="66" height="22" rx="11" fill="var(--bg-card)"/>
+                <text x="101" y="33" font-size="10" fill="var(--text-muted)" text-anchor="middle">Monthly</text>
+                <rect x="140" y="18" width="58" height="22" rx="11" fill="rgba(139,92,246,0.3)"/>
+                <text x="169" y="33" font-size="10" fill="var(--accent-purple)" text-anchor="middle">Yearly</text>
+                <rect x="204" y="18" width="64" height="22" rx="11" fill="var(--bg-card)"/>
+                <text x="236" y="33" font-size="10" fill="var(--text-muted)" text-anchor="middle">One-off</text>
+                <rect x="16" y="52" width="120" height="12" rx="6" fill="var(--border-color)"/>
+                <rect x="16" y="74" width="90" height="12" rx="6" fill="var(--border-color)"/>
+                <text x="250" y="84" font-size="11" fill="var(--text-muted)">3 yearly bills · $540/yr</text>
+            </svg>`,
+            savings: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <rect x="22" y="22" width="20" height="20" rx="6" fill="rgba(16,185,129,0.3)"/>
+                <text x="32" y="37" font-size="11" fill="var(--accent-green)" text-anchor="middle">✓</text>
+                <rect x="52" y="26" width="110" height="12" rx="6" fill="var(--border-color)"/>
+                <rect x="22" y="52" width="20" height="20" rx="6" fill="rgba(16,185,129,0.3)"/>
+                <text x="32" y="67" font-size="11" fill="var(--accent-green)" text-anchor="middle">✓</text>
+                <rect x="52" y="56" width="88" height="12" rx="6" fill="var(--border-color)"/>
+                <rect x="220" y="24" width="100" height="48" rx="10" fill="rgba(16,185,129,0.15)"/>
+                <text x="270" y="45" font-size="13" font-weight="700" fill="var(--accent-green)" text-anchor="middle">$2,400/yr</text>
+                <text x="270" y="62" font-size="10" fill="var(--text-muted)" text-anchor="middle">saved</text>
+            </svg>`,
+            shield: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <circle cx="38" cy="34" r="14" fill="var(--border-color)"/>
+                <text x="60" y="38" font-size="11" fill="var(--text-muted)">tester@example.com</text>
+                <rect x="228" y="22" width="94" height="24" rx="12" fill="rgba(16,185,129,0.25)"/>
+                <text x="275" y="38" font-size="11" fill="var(--accent-green)" text-anchor="middle">Approve ✓</text>
+                <circle cx="38" cy="72" r="14" fill="var(--border-color)"/>
+                <text x="60" y="76" font-size="11" fill="var(--text-muted)">sam@example.com</text>
+                <rect x="228" y="60" width="94" height="24" rx="12" fill="rgba(239,68,68,0.2)"/>
+                <text x="275" y="76" font-size="11" fill="var(--accent-red)" text-anchor="middle">Reject</text>
+            </svg>`,
+            theme: `<svg viewBox="0 0 340 100" style="width:100%;height:auto;display:block;margin-bottom:12px;">
+                <rect x="0" y="0" width="340" height="100" rx="10" fill="var(--bg-input)"/>
+                <circle cx="40" cy="34" r="14" fill="#6366f1"/><circle cx="74" cy="34" r="14" fill="#10b981"/>
+                <circle cx="108" cy="34" r="14" fill="#f59e0b"/><circle cx="142" cy="34" r="14" fill="#38bdf8"/>
+                <text x="20" y="72" font-size="12" font-weight="700" fill="var(--text-primary)">🎨</text>
+                <text x="48" y="72" font-size="11" fill="var(--text-muted)">Themes · icon · favicon</text>
+                <rect x="228" y="52" width="94" height="26" rx="13" fill="rgba(59,130,246,0.2)"/>
+                <text x="275" y="69" font-size="11" fill="var(--accent-blue)" text-anchor="middle">v${BF_APP_VERSION}</text>
+            </svg>`,
+        };
+
+        // The "How to" tab: one card per area of the app, each with a small
+        // illustrated mock (inline SVG — no external images) and short steps.
+        const HELP_TOPICS = [
+            {
+                icon: 'fa-wallet', title: 'Paycheck Planner', tag: 'Decide which paycheck pays each bill',
+                art: 'plan',
+                steps: [
+                    'Open <b>Paycheck Plan</b> and press <b>Add paycheck</b> — set the amount and the date it lands.',
+                    'In <b>Plan by month</b>, pick the month with the arrows, then choose which paycheck pays each bill. <b>Auto-plan month</b> assigns everything at once.',
+                    'Move ahead a month at a time to plan ahead — the same bill can be planned again next month.',
+                    'When the money is out, press <b>Record</b> to mark the bills paid from one account. Funded events are taken out too.',
+                ],
+            },
+            {
+                icon: 'fa-gift', title: 'Event Planner', tag: 'Birthdays, Christmas, holidays and trips',
+                art: 'event',
+                steps: [
+                    'Open <b>Event Planner</b> and press <b>Add Event</b>. Pick the type — Christmas, Birthday, Holiday or Trip — the type sets whether it repeats every year.',
+                    'Give it a <b>budget</b> so you know what each celebration costs.',
+                    'Choose <b>Take budget from paycheck</b> to fund it — it then appears in the Paycheck Planner next to your bills.',
+                    'Use the search box to find events by name, person or type ("christmas"). <b>Coming up next</b> always shows what is closest.',
+                ],
+            },
+            {
+                icon: 'fa-file-csv', title: 'Import a bank statement', tag: 'Accounts → Import bank data',
+                art: 'import',
+                steps: [
+                    'Open an <b>Account</b> and press <b>Import bank data</b>, then choose your CSV statement.',
+                    'Check the <b>column mapping</b> (date, description, debit/credit) — the preview shows every row and its match key.',
+                    'Enable <b>Auto-pay bills from matching withdrawals</b> to have statement lines pay their bills automatically — the choice is remembered.',
+                    'Missed one? Use <b>Tag as bill</b> on any transaction afterwards — it links (or creates) the bill and records the payment.',
+                ],
+            },
+            {
+                icon: 'fa-clock-rotate-left', title: 'Missed a payment?', tag: 'Paying next month settles last month',
+                art: 'clock',
+                steps: [
+                    'Record or import the payment whenever it happens — it is applied to the <b>unpaid occurrence first</b>.',
+                    'So if you miss November and pay in December, November turns paid and December stays open until its own payment.',
+                    'Every payment history shows which month a payment <b>covers</b>, and skipped months read as overdue until caught up.',
+                ],
+            },
+            {
+                icon: 'fa-filter', title: 'Finding bills', tag: 'All Bills: filters, cadence and search',
+                art: 'filters',
+                steps: [
+                    'The first tab row filters by <b>status</b>: All, Pending, Scheduled, Paid, Overdue.',
+                    'The second row filters by <b>cadence</b>: Monthly, Yearly, One-off. The <b>Yearly</b> tab lists every yearly bill with its next due date — handy once a year.',
+                    'The search box matches anything: name, category, amount, date or notes.',
+                ],
+            },
+            {
+                icon: 'fa-piggy-bank', title: 'Savings Calculator', tag: 'What if you cancelled a bill?',
+                art: 'savings',
+                steps: [
+                    'Open <b>Savings Calc</b> and tick the bills you would cancel — the card shows the monthly and yearly savings.',
+                    'Use the search box or the Monthly / Yearly / One-off tabs to find bills fast; Select-all picks everything you can see.',
+                    'Debt bills also show a payoff plan: months to payoff and the interest you would save.',
+                ],
+            },
+            {
+                icon: 'fa-users', title: 'Sharing & local accounts', tag: 'Invite family, approve new users',
+                art: 'shield',
+                steps: [
+                    '<b>Settings → Sharing</b> invites someone by email as an editor or viewer — they get access after they sign in.',
+                    'People without a Google account use <b>Create a local account</b> on the sign-in page.',
+                    'As the admin you approve those requests in <b>Settings → Local accounts</b> — approve lets them in, reject removes the request.',
+                ],
+            },
+            {
+                icon: 'fa-palette', title: 'Make it yours', tag: 'Themes, icon, version, backups',
+                art: 'theme',
+                steps: [
+                    '<b>Theme presets</b> restyle the whole app; fine-tune with the primary/secondary colors and the darkness slider.',
+                    '<b>App Icon & Favicon</b>: upload a small image (or type an emoji) to replace the dollar sign and the browser-tab icon.',
+                    '<b>Backup & Restore</b> downloads everything — bills, accounts, paycheck plans, events — as one file you can restore anytime.',
+                ],
+            },
+        ];
+
+        let helpView = 'whatsnew';
+        function switchHelpView(view, el) {
+            helpView = view;
+            document.getElementById('helpWhatsNew').style.display = view === 'whatsnew' ? 'block' : 'none';
+            document.getElementById('helpHowTo').style.display = view === 'howto' ? 'block' : 'none';
+            if (el) { el.closest('.filter-tabs').querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active')); el.classList.add('active'); }
+            renderHelp();
+        }
+        function renderWhatsNew() {
+            const el = document.getElementById('helpWhatsNew');
+            if (!el) return;
+            el.innerHTML = CHANGELOG.map(entry => {
+                const current = entry.version === BF_APP_VERSION;
+                const badge = entry.tag === 'Fixes'
+                    ? '<span style="font-size:11px;font-weight:700;color:var(--accent-amber);background:rgba(245,158,11,0.12);padding:3px 10px;border-radius:6px;">Fixes</span>'
+                    : '<span style="font-size:11px;font-weight:700;color:var(--accent-green);background:rgba(16,185,129,0.12);padding:3px 10px;border-radius:6px;">New</span>';
+                return `<div class="card" style="margin-bottom:20px;"><div class="card-body">`
+                    + `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">`
+                    + `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">`
+                    + `<span style="font-size:14px;font-weight:800;color:var(--accent-blue);background:rgba(59,130,246,0.12);padding:4px 12px;border-radius:8px;">v${entry.version}</span>`
+                    + badge
+                    + (current ? '<span style="font-size:11px;font-weight:700;color:var(--accent-green);background:rgba(16,185,129,0.12);padding:3px 10px;border-radius:6px;"><i class="fas fa-location-arrow"></i> You are running this</span>' : '')
+                    + `</div></div>`
+                    + `<ul style="margin:0;padding-left:20px;">${entry.items.map(i => `<li style="font-size:13px;color:var(--text-secondary);line-height:1.7;margin-bottom:4px;">${i}</li>`).join('')}</ul>`
+                    + `</div></div>`;
+            }).join('');
+        }
+        function renderHowTo() {
+            const el = document.getElementById('helpHowTo');
+            if (!el) return;
+            el.innerHTML = HELP_TOPICS.map(t => `<div class="card" style="margin-bottom:20px;"><div class="card-body">`
+                + `<div style="display:flex;gap:14px;align-items:center;margin-bottom:14px;">`
+                + `<div style="width:42px;height:42px;border-radius:var(--radius-md);background:rgba(59,130,246,0.15);display:flex;align-items:center;justify-content:center;flex-shrink:0;"><i class="fas ${t.icon}" style="color:var(--accent-blue);font-size:17px;"></i></div>`
+                + `<div><h3 style="font-size:16px;font-weight:700;">${t.title}</h3><p style="font-size:12.5px;color:var(--text-muted);">${t.tag}</p></div>`
+                + `</div>`
+                + (HELP_ART[t.art] || '')
+                + `<ol style="margin:0;padding-left:20px;">${t.steps.map(s => `<li style="font-size:13px;color:var(--text-secondary);line-height:1.8;margin-bottom:4px;">${s}</li>`).join('')}</ol>`
+                + `</div></div>`).join('');
+        }
+        function renderHelp() { renderWhatsNew(); renderHowTo(); }
 
         // ============ CHAT (shared-page conversations) ============
         let chatConversations = [];  // conversation list from the server
